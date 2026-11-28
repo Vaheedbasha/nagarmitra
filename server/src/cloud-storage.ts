@@ -15,7 +15,13 @@ const DEFAULT_NEON_URL =
   "postgresql://neondb_owner:REDACTED@ep-young-mountain-bb37bsyo-pooler.c-15.us-east-1.aws.neon.tech/neondb?sslmode=require";
 
 function getPostgresUrl(): string | null {
-  const url = process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_PRISMA_URL;
+  const url =
+    process.env.NAGARMITRA_POSTGRES_URL ||
+    process.env.NAGARMITRA_DATABASE_URL ||
+    process.env.NAGARMITRA_POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL;
   if (url && (url.startsWith("postgres://") || url.startsWith("postgresql://"))) {
     return url;
   }
