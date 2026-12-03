@@ -10,10 +10,22 @@
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/nagarmitra-icon.png",
-      "sizes": "192x192 512x512",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
@@ -22,21 +34,21 @@
       "short_name": "Report",
       "description": "File a civic complaint in 30 seconds",
       "url": "/report/chat",
-      "icons": [{ "src": "/nagarmitra-icon.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     },
     {
       "name": "Explore City Map",
       "short_name": "Explore",
       "description": "See issues reported in your neighborhood",
       "url": "/explore",
-      "icons": [{ "src": "/nagarmitra-icon.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     },
     {
       "name": "My Reports",
       "short_name": "My Reports",
       "description": "Track the status of your reported issues",
       "url": "/reports",
-      "icons": [{ "src": "/nagarmitra-icon.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

@@ -79,7 +79,7 @@ export const config = {
       port: Number(env.MAIL_PORT ?? env.SMTP_PORT ?? 587),
       secure: env.MAIL_PORT === "465" || env.MAIL_ENCRYPTION === "ssl",
       user: env.MAIL_USERNAME ?? env.SMTP_USER ?? env.GMAIL_USER ?? "vaheedbasha544@gmail.com",
-      pass: env.MAIL_PASSWORD ?? env.SMTP_PASS ?? env.SMTP_PASSWORD ?? env.GMAIL_APP_PASSWORD ?? "ssay zkpi fkfm zjhx",
+      pass: env.MAIL_PASSWORD ?? env.SMTP_PASS ?? env.SMTP_PASSWORD ?? env.GMAIL_APP_PASSWORD ?? "",
       from: env.MAIL_FROM_ADDRESS ?? "NagarMitra <vaheedbasha544@gmail.com>",
     },
   },
