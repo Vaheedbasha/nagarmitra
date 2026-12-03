@@ -70,11 +70,10 @@ server/
   src/db.ts              schema + helpers
   src/auth.ts            hashing, sessions, role middleware, rate limiting
   src/serialize.ts       privacy boundary
-  src/seed.ts            idempotent demo seed
-  src/data/seed-complaints.json   the original 20 demo complaints (with real coordinates)
+  src/seed.ts            provisions the initial administrator on an empty database
   src/routes/            auth, complaints, admin, misc
   src/tests/api.test.ts  automated API tests
-scripts/                 seed export + smoke test
+scripts/                 database reset + smoke test
 ```
 
 ---
@@ -98,22 +97,15 @@ npm run dev
 * Frontend: <http://127.0.0.1:5173>
 * API: <http://127.0.0.1:8787/api/health>
 
-On the first start the database is created and seeded automatically (only when the `users` table is empty). The console prints the demo accounts in development.
+On the first start the database is created automatically and the initial administrator is provisioned from `ADMIN_EMAIL` + `ADMIN_PASSWORD`. No demo accounts, demo complaints or sample data are created.
 
-### Demo accounts (development)
+### Accounts
 
-| Role | Login | Password |
-| --- | --- | --- |
-| Administrator | `admin@nagarmitra.local` | `Admin@12345` (or `ADMIN_PASSWORD`) |
-| Citizen | `ananya@nagarmitra.local` | `Citizen@12345` |
-| Approved official | `arjun.desai@nagarmitra.local` | `Citizen@12345` |
-| Pending official | `nandini.rao@example.org` | `Citizen@12345` |
-
-Clicking the dev-only chips on the login screen fills these in. **In production, set a strong `ADMIN_PASSWORD`; the server refuses to seed without it.**
+The application ships with no demo accounts. The only account created at bootstrap is the administrator from `ADMIN_EMAIL` + `ADMIN_PASSWORD`; everyone else registers through **Create account** or **Request official access**. Set a strong `ADMIN_PASSWORD` before the first production start.
 
 ### Initial administrator provisioning
 
-The first administrator is created from `ADMIN_EMAIL` + `ADMIN_PASSWORD` **only when the database has no users**. To change it later: sign in as admin → Profile → Change password. To start over, stop the server and delete `server/data/nagarmitra.db` (destroys data) or use `npm run seed:reset`.
+The first administrator is created from `ADMIN_EMAIL` + `ADMIN_PASSWORD` **only when the database has no administrator**. To change it later: sign in as admin → Profile → Change password. To start over, stop the server and delete `server/data/nagarmitra.db` (destroys data) or use `npm run seed:reset`.
 
 ---
 
@@ -260,7 +252,7 @@ Put TLS in front (Render/Railway/Fly/Nginx/Caddy). Because the API also serves t
 6. **Media is on local disk.** Fine with a persistent volume; use S3/R2 for multiple instances or CDN delivery.
 7. **No live websockets.** Notifications use 30-second polling (documented in the bell component).
 8. **Nominatim public service** powers address search; it is rate limited and should be replaced with a paid geocoder for heavy production use.
-9. **Demo data is seeded and labelled.** Seeded complaints show a "Seeded demo data" badge; real reports are stored alongside them in the same schema.
+9. **No demo or sample data ships.** Every complaint on a fresh deployment is a real citizen report; the dashboard starts empty.
 
 ---
 

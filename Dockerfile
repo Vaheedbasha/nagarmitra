@@ -22,7 +22,6 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server/dist ./server/dist
-COPY --from=build /app/server/src/data/seed-complaints.json ./server/src/data/seed-complaints.json
 
 RUN mkdir -p /app/server/data /app/server/uploads \
   && chown -R node:node /app/server

@@ -8,10 +8,9 @@ const host = process.env.HOST ?? (config.isProduction ? "0.0.0.0" : "127.0.0.1")
 try {
   const result = seedDatabase();
   if (result.seeded) {
-    console.log("[db] Seeded demo data and the initial administrator.");
+    console.log("[db] Initialized administrator and complaint counter.");
     if (!config.isProduction) {
-      console.log(`[db] Demo admin: ${config.adminEmail} / ${config.adminPassword}`);
-      console.log(`[db] Demo citizen: ananya@nagarmitra.local / ${config.demoCitizenPassword}`);
+      console.log(`[db] Administrator: ${config.adminEmail}`);
     }
   }
 } catch (error) {

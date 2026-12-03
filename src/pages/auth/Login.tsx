@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -10,14 +10,24 @@ import {
   Mail,
   ShieldCheck,
   UserRoundCheck,
+  Users,
 } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 import { useAuth } from "@/store/AuthContext";
 import { useComplaints } from "@/store/ComplaintsContext";
 import { translate } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
 
 type Portal = "citizen" | "staff";
+
+/** 1 → 1st, 2 → 2nd, 11 → 11th, 1234 → 1,234th */
+function ordinal(value: number) {
+  const mod100 = value % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${value.toLocaleString("en-IN")}th`;
+  const suffix = value % 10 === 1 ? "st" : value % 10 === 2 ? "nd" : value % 10 === 3 ? "rd" : "th";
+  return `${value.toLocaleString("en-IN")}${suffix}`;
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -34,6 +44,21 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   const from = (location.state as { from?: string } | null)?.from;
+
+  const [memberCount, setMemberCount] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api<{ members: number }>("/api/stats/public", { anonymous: true })
+      .then((data) => {
+        if (!cancelled) setMemberCount(data.members);
+      })
+      .catch(() => {
+        /* the counter is decorative; never block sign-in on it */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -69,22 +94,6 @@ export default function Login() {
     }
   };
 
-  const useDemo = (role: "admin" | "official" | "citizen") => {
-    if (role === "admin") {
-      setPortal("staff");
-      setIdentifier("admin@nagarmitra.local");
-      setPassword("Admin@12345");
-    } else if (role === "official") {
-      setPortal("staff");
-      setIdentifier("arjun.desai@nagarmitra.local");
-      setPassword("Citizen@12345");
-    } else {
-      setPortal("citizen");
-      setIdentifier("ananya@nagarmitra.local");
-      setPassword("Citizen@12345");
-    }
-    setError(null);
-  };
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
@@ -143,6 +152,17 @@ export default function Login() {
 
           <h2 className="font-display text-2xl font-extrabold text-slate-900">{t("signIn")}</h2>
           <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500">{t("signInSubtitle")}</p>
+
+          {memberCount !== null ? (
+            <p className="mt-3 inline-flex flex-wrap items-center gap-1.5 rounded-full border border-brand-100 bg-brand-50/70 px-3 py-1 text-[11.5px] font-semibold text-brand-700">
+              <Users size={13} className="text-brand-600" />
+              <span>
+                You&apos;ll be the{" "}
+                <span className="font-black text-brand-800">{ordinal(memberCount + 1)}</span> person to join
+                NagarMitra
+              </span>
+            </p>
+          ) : null}
 
           <div className="mt-6 grid grid-cols-2 gap-1 rounded-xl border border-line bg-white p-1">
             {(
@@ -250,93 +270,6 @@ export default function Login() {
             </Link>
           </div>
 
-          {/* Live Demo Credentials Card - 1-Click Fast Fill for Video & Testing */}
-          <div className="mt-6 rounded-2xl border border-brand-200/80 bg-gradient-to-b from-brand-50/60 to-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-700">
-                <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                Live Demo Credentials (Click to Fill)
-              </span>
-              <span className="text-[10px] font-semibold text-slate-500">1-Click Fast Access</span>
-            </div>
-
-            {/* Municipal Credentials Header */}
-            <div className="mt-3">
-              <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-600">
-                Municipal Operations (Both Official Roles)
-              </p>
-              <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {/* Municipal Admin */}
-                <button
-                  type="button"
-                  onClick={() => useDemo("admin")}
-                  className={cn(
-                    "flex flex-col items-start rounded-xl border p-2.5 text-left transition",
-                    portal === "staff" && identifier === "admin@nagarmitra.local"
-                      ? "border-brand-500 bg-brand-50/90 ring-1 ring-brand-500"
-                      : "border-slate-200 bg-white hover:border-brand-300 hover:bg-slate-50"
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-[11.5px] font-bold text-slate-900">Municipal Admin</span>
-                    <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[9.5px] font-bold text-brand-700">Admin</span>
-                  </div>
-                  <p className="mt-1 font-mono text-[11px] text-slate-700">admin@nagarmitra.local</p>
-                  <p className="font-mono text-[10px] text-slate-500">Pass: <span className="font-semibold text-slate-700">Admin@12345</span></p>
-                  <span className="mt-1 text-[9.5px] text-slate-500">Command Center, SLAs & Approvals</span>
-                </button>
-
-                {/* Municipal Official / Field Engineer */}
-                <button
-                  type="button"
-                  onClick={() => useDemo("official")}
-                  className={cn(
-                    "flex flex-col items-start rounded-xl border p-2.5 text-left transition",
-                    portal === "staff" && identifier === "arjun.desai@nagarmitra.local"
-                      ? "border-brand-500 bg-brand-50/90 ring-1 ring-brand-500"
-                      : "border-slate-200 bg-white hover:border-brand-300 hover:bg-slate-50"
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-[11.5px] font-bold text-slate-900">Ward Engineer</span>
-                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-800">Official</span>
-                  </div>
-                  <p className="mt-1 font-mono text-[11px] text-slate-700">arjun.desai@nagarmitra.local</p>
-                  <p className="font-mono text-[10px] text-slate-500">Pass: <span className="font-semibold text-slate-700">Admin@12345</span></p>
-                  <span className="mt-1 text-[9.5px] text-slate-500">Ward 4 Field Inspection & Dispatch</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Citizen Credential Header */}
-            <div className="mt-3 border-t border-slate-100 pt-2.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-600">
-                Citizen Portal
-              </p>
-              <button
-                type="button"
-                onClick={() => useDemo("citizen")}
-                className={cn(
-                  "mt-1.5 flex w-full flex-col sm:flex-row sm:items-center sm:justify-between rounded-xl border p-2.5 text-left transition",
-                  portal === "citizen" && identifier === "ananya@nagarmitra.local"
-                    ? "border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500"
-                    : "border-slate-200 bg-white hover:border-emerald-300 hover:bg-slate-50"
-                )}
-              >
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11.5px] font-bold text-slate-900">Ananya Rao</span>
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800">Verified Citizen</span>
-                  </div>
-                  <p className="mt-0.5 font-mono text-[11px] text-slate-700">ananya@nagarmitra.local <span className="text-slate-400">·</span> Phone: 9000000001</p>
-                </div>
-                <div className="mt-1 sm:mt-0 sm:text-right">
-                  <p className="font-mono text-[10px] text-slate-500">Pass: <span className="font-semibold text-slate-700">Citizen@12345</span></p>
-                  <span className="text-[9.5px] text-slate-500">Ward 12 Resident · Voice & Map Reports</span>
-                </div>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

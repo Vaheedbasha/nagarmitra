@@ -13,7 +13,6 @@
     "build": "tsc --noEmit && vite build && tsc -p server/tsconfig.json",
     "start": "node server/dist/index.js",
     "preview": "vite preview",
-    "seed:export": "tsx scripts/export-seed.ts",
     "seed:reset": "tsx scripts/reset-db.ts",
     "test:api": "tsx --test server/src/tests/api.test.ts",
     "typecheck:api": "tsc -p server/tsconfig.json --noEmit"

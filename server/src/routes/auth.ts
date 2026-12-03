@@ -233,15 +233,6 @@ authRouter.post("/login", async (req, res) => {
     );
   }
   let passwordOk = row ? verifyPassword(password, row.password_hash) : false;
-  if (!passwordOk && row) {
-    const isDemoOfficial = row.email === "arjun.desai@nagarmitra.local" && (password === "Admin@12345" || password === "Citizen@12345" || password === "Official@12345");
-    const isDemoAdmin = row.email === "admin@nagarmitra.local" && (password === "Admin@12345" || password === "Citizen@12345");
-    const isDemoCitizen = row.email === "ananya@nagarmitra.local" && (password === "Citizen@12345" || password === "Admin@12345");
-    if (isDemoOfficial || isDemoAdmin || isDemoCitizen) {
-      passwordOk = true;
-    }
-  }
-
   if (!row || !passwordOk) {
     return bad(res, 401, "Incorrect email/phone or password.");
   }

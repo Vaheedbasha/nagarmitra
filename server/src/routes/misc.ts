@@ -25,6 +25,21 @@ miscRouter.get("/health", (_req, res) => {
   });
 });
 
+/**
+ * Public social proof for the sign-in page: how many people have joined.
+ * Counts registered citizens and officials, excluding the seeded administrator.
+ */
+miscRouter.get("/stats/public", (_req, res) => {
+  let members = 0;
+  try {
+    members = queryOne<{ count: number }>("SELECT COUNT(*) AS count FROM users WHERE role <> 'admin'")?.count ?? 0;
+  } catch {
+    members = 0;
+  }
+  res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+  res.json({ members });
+});
+
 miscRouter.get("/ai/status", (_req, res) => {
   res.json({
     configured: isAiConfigured(),
