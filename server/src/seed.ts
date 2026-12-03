@@ -1,12 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
 import { hashPassword } from "./auth.js";
-import { config, ROOT } from "./config.js";
+import { config } from "./config.js";
+// Imported (not read from disk) so serverless bundlers ship the seed data too.
+import seedRows from "./data/seed-complaints.json" with { type: "json" };
 import { execute, nowIso, queryOne, transaction } from "./db.js";
 import { priorityFromScore, scoreFromFactors } from "./priority.js";
 import type { PriorityFactors, StatusId } from "./types.js";
 
-const SEED_FILE = path.join(ROOT, "server", "src", "data", "seed-complaints.json");
+
 
 export interface SeedComplaint {
   id: string;
@@ -53,10 +53,18 @@ function addDays(iso: string, days: number) {
 }
 
 export function seedDatabase() {
-  const existing = queryOne<{ count: number }>("SELECT COUNT(*) AS count FROM users")?.count ?? 0;
-  if (existing > 0) return { seeded: false };
+  /**
+   * Schema setup already inserts a placeholder official, so counting all users
+   * made every fresh database look "already seeded": no admin, no citizens and
+   * no complaints were ever created. Seed each missing piece independently.
+   */
+  const adminCount = queryOne<{ count: number }>("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'")?.count ?? 0;
+  const complaintCount = queryOne<{ count: number }>("SELECT COUNT(*) AS count FROM complaints")?.count ?? 0;
+  const needsAdmin = adminCount === 0;
+  const needsComplaints = complaintCount === 0;
+  if (!needsAdmin && !needsComplaints) return { seeded: false };
 
-  if (!config.adminPassword) {
+  if (needsAdmin && !config.adminPassword) {
     throw new Error(
       "ADMIN_PASSWORD is required for the first production start so the initial administrator is not created with a default password."
     );
@@ -64,23 +72,25 @@ export function seedDatabase() {
 
   const at = nowIso();
   transaction(() => {
-    execute(
-      `INSERT INTO users (id, name, email, phone, password_hash, role, official_status, city, language, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'admin', 'approved', 'Hyderabad', 'en', ?, ?)`,
-      [
-        "user-admin",
-        "Meera Shah",
-        config.adminEmail,
-        "9000000000",
-        hashPassword(config.adminPassword),
-        at,
-        at,
-      ]
-    );
+    if (needsAdmin) {
+      execute(
+        `INSERT OR IGNORE INTO users (id, name, email, phone, password_hash, role, official_status, city, language, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'admin', 'approved', 'Hyderabad', 'en', ?, ?)`,
+        [
+          "user-admin",
+          "Meera Shah",
+          config.adminEmail,
+          "9000000000",
+          hashPassword(config.adminPassword),
+          at,
+          at,
+        ]
+      );
+    }
 
     DEMO_CITIZENS.forEach((citizen, index) => {
       execute(
-        `INSERT INTO users (id, name, email, phone, password_hash, role, city, area, language, created_at, updated_at)
+        `INSERT OR IGNORE INTO users (id, name, email, phone, password_hash, role, city, area, language, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'citizen', 'Hyderabad', ?, 'en', ?, ?)`,
         [
           `user-citizen-${index + 1}`,
@@ -96,7 +106,7 @@ export function seedDatabase() {
     });
 
     execute(
-      `INSERT INTO users (id, name, email, phone, password_hash, role, official_status, department, designation, ward, organisation, city, created_at, updated_at)
+      `INSERT OR IGNORE INTO users (id, name, email, phone, password_hash, role, official_status, department, designation, ward, organisation, city, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'official', 'approved', 'Roads & Public Works', 'Ward Engineer', 'Ward 4', 'Greater Hyderabad Municipal Corporation (GHMC)', 'Hyderabad', ?, ?)`,
       [
         "user-official-1",
@@ -110,7 +120,7 @@ export function seedDatabase() {
     );
 
     execute(
-      `INSERT INTO users (id, name, email, phone, password_hash, role, official_status, department, designation, ward, organisation, city, created_at, updated_at)
+      `INSERT OR IGNORE INTO users (id, name, email, phone, password_hash, role, official_status, department, designation, ward, organisation, city, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'official', 'pending', 'Water Supply', 'Assistant Engineer', 'Ward 2', 'Greater Hyderabad Municipal Corporation (GHMC)', 'Hyderabad', ?, ?)`,
       [
         "user-official-pending",
@@ -123,14 +133,20 @@ export function seedDatabase() {
       ]
     );
 
-    if (fs.existsSync(SEED_FILE)) {
-      const rows = JSON.parse(fs.readFileSync(SEED_FILE, "utf8")) as SeedComplaint[];
+    // The schema migration can create the demo official with a placeholder hash.
+    execute(
+      "UPDATE users SET password_hash = ? WHERE email = 'arjun.desai@nagarmitra.local' AND password_hash = 'demo-hash'",
+      [hashPassword(config.demoCitizenPassword)]
+    );
+
+    if (needsComplaints) {
+      const rows = seedRows as SeedComplaint[];
       rows.forEach((row, index) => {
         const reporterId = `user-citizen-${(index % DEMO_CITIZENS.length) + 1}`;
         const score = scoreFromFactors(row.factors);
         const priority = priorityFromScore(score);
         execute(
-          `INSERT INTO complaints
+          `INSERT OR IGNORE INTO complaints
            (id, title, description, ai_summary, ai_source, category, status, priority, score, factors_json,
             lat, lng, address, area, ward, city, reporter_id, is_demo, photo, why_json, resolution_note,
             created_at, updated_at, base_upvotes)
@@ -164,7 +180,7 @@ export function seedDatabase() {
         const currentIndex = ORDER.indexOf(row.status);
         ORDER.forEach((step, stepIndex) => {
           execute(
-            `INSERT INTO timeline (id, complaint_id, status, label, note, done, current, seq, at)
+            `INSERT OR IGNORE INTO timeline (id, complaint_id, status, label, note, done, current, seq, at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               `${row.id}-step-${stepIndex}`,
@@ -182,7 +198,7 @@ export function seedDatabase() {
 
         if (index % 3 === 0) {
           execute(
-            `INSERT INTO comments (id, complaint_id, user_id, text, badge, created_at)
+            `INSERT OR IGNORE INTO comments (id, complaint_id, user_id, text, badge, created_at)
              VALUES (?, ?, ?, ?, 'Citizen', ?)`,
             [
               `${row.id}-comment`,
@@ -196,7 +212,7 @@ export function seedDatabase() {
       });
     }
 
-    execute("INSERT INTO counters (name, value) VALUES (?, ?)", [
+    execute("INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", [
       `complaint-${new Date().getFullYear()}`,
       150,
     ]);

@@ -12,6 +12,11 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    // Extra hostnames allowed to reach the dev server, e.g. a cloud preview URL.
+    allowedHosts: (process.env.VITE_ALLOWED_HOSTS ?? "")
+      .split(",")
+      .map((host) => host.trim())
+      .filter(Boolean),
     proxy: {
       "/api": {
         target: process.env.API_PROXY_TARGET ?? "http://127.0.0.1:8787",
