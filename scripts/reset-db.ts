@@ -1,5 +1,5 @@
 /**
- * Deletes the local SQLite database so the next server start reseeds demo data.
+ * Deletes the local SQLite database so the next server start creates a fresh one.
  * Refuses to run in production.
  */
 import fs from "node:fs";
@@ -22,4 +22,4 @@ for (const suffix of ["", "-wal", "-shm"]) {
     console.log(`Removed ${target}`);
   }
 }
-console.log("Database reset. The next server start will reseed demo data.");
+console.log("Database reset. The next server start will provision the initial administrator.");

@@ -61,7 +61,6 @@ export const config = {
   /** Seeded administrator. In production ADMIN_PASSWORD is required. */
   adminEmail: (env.ADMIN_EMAIL ?? "admin@nagarmitra.local").toLowerCase(),
   adminPassword: env.ADMIN_PASSWORD || "Admin@12345",
-  demoCitizenPassword: env.DEMO_CITIZEN_PASSWORD ?? "Citizen@12345",
   ai: {
     apiKey: env.AI_API_KEY ?? "",
     baseUrl: (env.AI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),

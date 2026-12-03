@@ -253,126 +253,37 @@ UPDATE users SET organisation = 'Greater Hyderabad Municipal Corporation (GHMC)'
   } catch {}
 
   try {
-    database.exec("UPDATE users SET email_verified = 1 WHERE role = 'admin' OR email IN ('ananya@nagarmitra.local', 'arjun.desai@nagarmitra.local');");
+    database.exec("UPDATE users SET email_verified = 1 WHERE role = 'admin';");
   } catch {}
 
   try {
     database.exec("UPDATE users SET language = 'en' WHERE language = 'te';");
   } catch {}
 
+  purgeDemoData(database);
+}
+
+/**
+ * Removes every seeded demo account and the complaints they filed. Runs on each
+ * start so databases created before the demo data was dropped are cleaned up
+ * too; it is a no-op once nothing matches.
+ */
+function purgeDemoData(database: DatabaseSync) {
   try {
-    // Ensure Arjun Desai exists as approved municipal official
-    const arjun = database.prepare("SELECT id FROM users WHERE email = ?").get("arjun.desai@nagarmitra.local");
-    const at = new Date().toISOString();
-    if (!arjun) {
-      database.prepare(`
-        INSERT INTO users (id, name, email, phone, password_hash, role, official_status, department, designation, ward, organisation, city, email_verified, language, created_at, updated_at)
-        VALUES ('user-official-1', 'Arjun Desai', 'arjun.desai@nagarmitra.local', '9000000010', 'demo-hash', 'official', 'approved', 'Roads & Public Works', 'Ward Engineer', 'Ward 4', 'Greater Hyderabad Municipal Corporation (GHMC)', 'Hyderabad', 1, 'en', ?, ?)
-      `).run(at, at);
-    } else {
-      database.prepare("UPDATE users SET role = 'official', official_status = 'approved', email_verified = 1, language = 'en' WHERE email = 'arjun.desai@nagarmitra.local'").run();
+    const demoWhere = "id LIKE 'user-citizen-%' OR id LIKE 'user-official-%'";
+    const complaints = database
+      .prepare(
+        `DELETE FROM complaints WHERE is_demo = 1 OR reporter_id IN (SELECT id FROM users WHERE ${demoWhere})`
+      )
+      .run().changes;
+    const users = database.prepare(`DELETE FROM users WHERE ${demoWhere}`).run().changes;
+    if (users || complaints) {
+      console.log(`[db] Removed demo data: ${users} account(s), ${complaints} complaint(s).`);
     }
-  } catch {}
+  } catch (error) {
+    console.warn("[db] demo data cleanup skipped:", error);
+  }
 
-  try {
-    // Ensure rich extra dummy complaints exist
-    const extraComplaints = [
-      {
-        id: "CF-2026-0151",
-        title: "Severe waterlogging near Ameerpet Metro Station Exit 2",
-        description: "Heavy rainwater accumulated under the metro stairway, blocking pedestrian access to the footpath. Commuters are forced to walk on the busy main road during peak traffic hours.",
-        ai_summary: "Severe waterlogging obstructing metro exit pedestrian pathway. Urgent drainage suction required.",
-        category: "water",
-        status: "submitted",
-        priority: "critical",
-        score: 94,
-        lat: 17.4375,
-        lng: 78.4483,
-        address: "Ameerpet Metro Station, Ward 5",
-        area: "Ameerpet",
-        ward: "Ward 5",
-        city: "Hyderabad"
-      },
-      {
-        id: "CF-2026-0152",
-        title: "Uprooted Gulmohar tree blocking ambulance lane on Banjara Hills Road No. 12",
-        description: "A large gulmohar tree fell during high winds, completely obstructing one lane of Road No. 12. It is causing severe bottlenecks for emergency hospital ambulances heading towards Care Hospital.",
-        ai_summary: "Fallen tree blocking hospital arterial corridor. High emergency obstruction.",
-        category: "roads",
-        status: "progress",
-        priority: "critical",
-        score: 96,
-        lat: 17.4156,
-        lng: 78.4357,
-        address: "Road No. 12, Banjara Hills, Ward 12",
-        area: "Banjara Hills",
-        ward: "Ward 12",
-        city: "Hyderabad"
-      },
-      {
-        id: "CF-2026-0153",
-        title: "Damaged children playground equipment and broken swings at Jubilee Hills Sector 3",
-        description: "Multiple iron swings have sheared bolts and rusted sharp edges in the neighborhood colony park. Two children suffered minor scrapes yesterday.",
-        ai_summary: "Damaged playground equipment with sharp rusted metal in public park.",
-        category: "infrastructure",
-        status: "review",
-        priority: "medium",
-        score: 75,
-        lat: 17.4319,
-        lng: 78.4073,
-        address: "Sector 3 Park, Jubilee Hills, Ward 10",
-        area: "Jubilee Hills",
-        ward: "Ward 10",
-        city: "Hyderabad"
-      },
-      {
-        id: "CF-2026-0154",
-        title: "Commercial food waste burning behind Madhapur Food Street",
-        description: "Bulk plastic containers and wet food waste are being burned illegally every evening behind the food stalls, producing dense acrid smoke that enters residential apartments.",
-        ai_summary: "Illegal nighttime waste combustion producing toxic smoke near residential buildings.",
-        category: "garbage",
-        status: "submitted",
-        priority: "high",
-        score: 88,
-        lat: 17.4483,
-        lng: 78.3915,
-        address: "Behind Food Street, Madhapur, Ward 7",
-        area: "Madhapur",
-        ward: "Ward 7",
-        city: "Hyderabad"
-      },
-      {
-        id: "CF-2026-0155",
-        title: "Underground drainage manhole overflowing near Musheerabad Gandhi Hospital",
-        description: "Sewage water has been overflowing from an open manhole onto the public pathway for 48 hours. GHMC emergency suction crew was dispatched and cleared the blockage.",
-        ai_summary: "Sewage overflow on hospital approach road. Successfully desilted and resolved.",
-        category: "drainage",
-        status: "resolved",
-        priority: "high",
-        score: 85,
-        lat: 17.4239,
-        lng: 78.5028,
-        address: "Gandhi Hospital Approach Road, Musheerabad, Ward 15",
-        area: "Musheerabad",
-        ward: "Ward 15",
-        city: "Hyderabad",
-        resolution_note: "Emergency super-sucker tanker deployed. Silt blockage removed and manhole cover recapped with safety seal."
-      }
-    ];
-
-    const insertStmt = database.prepare(`
-      INSERT OR IGNORE INTO complaints
-      (id, title, description, ai_summary, ai_source, category, status, priority, score, factors_json, lat, lng, address, area, ward, city, reporter_id, is_demo, why_json, resolution_note, created_at, updated_at, base_upvotes)
-      VALUES (?, ?, ?, ?, 'rule-based', ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?, 'user-citizen-1', 1, '[]', ?, datetime('now', '-1 day'), datetime('now'), 15)
-    `);
-
-    for (const c of extraComplaints) {
-      insertStmt.run(
-        c.id, c.title, c.description, c.ai_summary, c.category, c.status, c.priority, c.score,
-        c.lat, c.lng, c.address, c.area, c.ward, c.city, (c as any).resolution_note ?? ""
-      );
-    }
-  } catch {}
 }
 
 export function getDb(): DatabaseSync {
@@ -450,9 +361,9 @@ export function nextComplaintId(): string {
   const year = new Date().getFullYear();
   const name = `complaint-${year}`;
   const row = queryOne<{ value: number }>("SELECT value FROM counters WHERE name = ?", [name]);
-  let next = Math.max(row?.value ?? 147, 147);
+  let next = row?.value ?? 0;
   let id: string;
-  // Seeded complaints and the counter can drift apart, so skip ids already taken.
+  // Deleted complaints can leave gaps, so skip ids that are already taken.
   do {
     next += 1;
     id = `CF-${year}-${String(next).padStart(4, "0")}`;
