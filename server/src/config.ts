@@ -28,7 +28,7 @@ loadEnvFile(path.join(ROOT, ".env"));
 
 const env = process.env;
 const isProduction = env.NODE_ENV === "production";
-const isVercel = Boolean(env.VERCEL);
+const isVercel = Boolean(env.VERCEL) || Boolean(env.AWS_LAMBDA_FUNCTION_NAME);
 const requestedPort = Number(env.PORT);
 const port = Number.isFinite(requestedPort) && requestedPort > 0 ? requestedPort : 8787;
 
@@ -37,11 +37,22 @@ function resolvePath(value: string | undefined, fallback: string) {
   return path.isAbsolute(target) ? target : path.join(ROOT, target);
 }
 
+/**
+ * Serverless hosts mount the deployment bundle read-only; only /tmp is writable.
+ * A DATABASE_PATH/UPLOAD_DIR copied from .env.example therefore breaks the API
+ * with EROFS, so anything outside /tmp falls back to the serverless default.
+ */
+function writablePath(value: string | undefined, tmpFallback: string, localFallback: string) {
+  if (!isVercel) return resolvePath(value, localFallback);
+  const target = resolvePath(value, tmpFallback);
+  return target === tmpFallback || target.startsWith("/tmp/") ? target : tmpFallback;
+}
+
 export const config = {
   isProduction,
   port,
-  dbPath: resolvePath(env.DATABASE_PATH, isVercel ? "/tmp/nagarmitra.db" : "server/data/nagarmitra.db"),
-  uploadDir: resolvePath(env.UPLOAD_DIR, isVercel ? "/tmp/uploads" : "server/uploads"),
+  dbPath: writablePath(env.DATABASE_PATH, "/tmp/nagarmitra.db", "server/data/nagarmitra.db"),
+  uploadDir: writablePath(env.UPLOAD_DIR, "/tmp/uploads", "server/uploads"),
   corsOrigins: (env.CORS_ORIGIN ?? "http://127.0.0.1:5173,http://localhost:5173,https://nagarmitra-sable.vercel.app")
     .split(",")
     .map((origin) => origin.trim())

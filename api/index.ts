@@ -15,7 +15,9 @@ async function setup() {
       reopenDb();
     }
     const seedResult = seedDatabase();
-    if (seedResult.seeded && !restored) {
+    // Newly seeded data (admin, demo complaints) must be pushed up even when the
+    // snapshot itself was restored, otherwise the next cold start loses it.
+    if (seedResult.seeded) {
       await syncCloudDatabase();
     }
   } catch (e) {
