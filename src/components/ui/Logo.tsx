@@ -18,7 +18,7 @@ export function LogoMark({ size = "md", className }: { size?: "sm" | "md" | "lg"
       )}
     >
       <img
-        src="/nagarmitra-icon.png"
+        src="/icon-192.png"
         alt="NagarMitra Logo"
         className="h-full w-full object-cover"
         loading="eager"
@@ -28,41 +28,23 @@ export function LogoMark({ size = "md", className }: { size?: "sm" | "md" | "lg"
 }
 
 export function Logo({ to = "/", variant = "dark", size = "md", compact }: LogoProps) {
-  const content = (
-    <span className="group flex items-center gap-1.5 sm:gap-2.5">
-      <LogoMark size={size} />
-      {!compact && (
-        <span className="flex flex-col leading-none">
-          <span
-            className={cn(
-              "font-display tracking-tight transition-colors",
-              size === "sm" ? "text-[15px]" : size === "lg" ? "text-[21px]" : "text-[16px] sm:text-[18px]",
-              variant === "dark" ? "text-slate-900 group-hover:text-brand-600" : "text-white"
-            )}
-          >
-            <span className={cn("font-black", variant === "dark" ? "text-[#261E58]" : "text-white")}>
-              Nagar
-            </span>
-            <span className="font-black text-[#F97316]">
-              Mitra
-            </span>
-          </span>
-          <span
-            className={cn(
-              "mt-0.5 text-[7.5px] font-bold uppercase tracking-[0.16em] hidden sm:block",
-              variant === "dark" ? "text-slate-400" : "text-brand-200/80"
-            )}
-          >
-            Civic Intelligence
-          </span>
-        </span>
-      )}
-    </span>
-  );
-
   return (
     <Link to={to} className="focus-ring inline-flex rounded-xl" aria-label="NagarMitra home">
-      {content}
+      <span className="group flex items-center">
+        {compact ? (
+          <LogoMark size={size} />
+        ) : (
+          <img
+            src={variant === "dark" ? "/nagarmitra-logo.png" : "/nagarmitra-logo-light.png"}
+            alt="NagarMitra — Civic Intelligence"
+            className={cn(
+              "w-auto transition-opacity duration-200 group-hover:opacity-90",
+              size === "sm" ? "h-7" : size === "lg" ? "h-11" : "h-8 sm:h-9"
+            )}
+            loading="eager"
+          />
+        )}
+      </span>
     </Link>
   );
 }

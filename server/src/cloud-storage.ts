@@ -11,9 +11,6 @@ let pendingSync = false;
 
 let localSnapshotTimestamp: string | null = null;
 
-const DEFAULT_NEON_URL =
-  "postgresql://neondb_owner:npg_4rGcB0zmsOna@ep-young-mountain-bb37bsyo-pooler.c-15.us-east-1.aws.neon.tech/neondb?sslmode=require";
-
 function getPostgresUrl(): string | null {
   const url =
     process.env.NAGARMITRA_POSTGRES_URL ||
@@ -24,9 +21,6 @@ function getPostgresUrl(): string | null {
     process.env.POSTGRES_PRISMA_URL;
   if (url && (url.startsWith("postgres://") || url.startsWith("postgresql://"))) {
     return url;
-  }
-  if (process.env.VERCEL) {
-    return DEFAULT_NEON_URL;
   }
   return null;
 }
@@ -51,7 +45,15 @@ function getSql(): NeonQueryFunction<false, false> | null {
  */
 export async function initCloudStorage(): Promise<boolean> {
   const sql = getSql();
-  if (!sql) return false;
+  if (!sql) {
+    if (config.isProduction) {
+      console.warn(
+        "[cloud-storage] No Postgres URL configured (set NAGARMITRA_POSTGRES_URL). " +
+          "The SQLite file stays on the instance disk and is lost when a serverless instance is recycled."
+      );
+    }
+    return false;
+  }
 
   try {
     // Ensure table exists in Neon

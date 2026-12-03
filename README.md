@@ -122,6 +122,8 @@ See `.env.example` for the full annotated list. Key values:
 | `SESSION_DAYS` | Session lifetime |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First-run administrator |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | AI provider (leave key empty to disable AI honestly) |
+| `NAGARMITRA_POSTGRES_URL` | Neon/Postgres URL used to persist the SQLite snapshot on serverless hosts (Vercel). Required there; without it data is lost on cold start |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | SMTP account for password-reset email. No credentials ship in the code |
 | `VITE_API_URL` | API origin for production builds (empty = same origin / dev proxy) |
 | `VITE_MAP_TILE_URL`, `VITE_MAP_ATTRIBUTION` | Optional map tile provider |
 
@@ -223,6 +225,8 @@ Put TLS in front (Render/Railway/Fly/Nginx/Caddy). Because the API also serves t
 - [ ] `NODE_ENV=production`
 - [ ] Persistent volumes for database **and** uploads
 - [ ] `AI_API_KEY` set as a secret (never in the image or repo)
+- [ ] `NAGARMITRA_POSTGRES_URL` set on serverless hosts (Vercel) so the database survives cold starts
+- [ ] `MAIL_PASSWORD` set as a secret if password-reset email is used
 - [ ] HTTPS terminated in front of the container
 - [ ] Back up `nagarmitra.db` (and WAL files) plus uploads
 - [ ] `GET /api/health` monitored
@@ -270,4 +274,4 @@ npm run seed:export    # regenerate seed JSON from the original dataset
 npm run seed:reset     # delete the local database so the next start reseeds
 ```
 
-The app name, logo (`public/nagarmitra-icon.png`), showcase asset, brand colours and typography are unchanged.
+The app name, logo (`public/nagarmitra-logo.png`, light-on-dark variant `public/nagarmitra-logo-light.png`), favicon/PWA icons (`public/favicon.png`, `public/icon-192.png`, `public/icon-512.png`), showcase asset (`public/nagarmitra-showcase.png`), brand colours and typography come from the supplied brand artwork.
