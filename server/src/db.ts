@@ -6,6 +6,53 @@ import { config } from "./config.js";
 
 let dbInstance: DatabaseSync | null = null;
 
+/**
+ * Older databases restrict media.kind to photo/video, which rejects voice notes.
+ * SQLite cannot alter a CHECK constraint, so rebuild the table and keep its rows.
+ */
+function migrateMediaKinds(database: DatabaseSync) {
+  try {
+    const table = database
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'media'")
+      .get() as { sql?: string } | undefined;
+    if (!table?.sql || table.sql.includes("'audio'")) return;
+
+    database.exec("PRAGMA foreign_keys = OFF;");
+    database.exec("BEGIN;");
+    try {
+      database.exec("ALTER TABLE media RENAME TO media_legacy;");
+      database.exec(`
+        CREATE TABLE media (
+          id TEXT PRIMARY KEY,
+          complaint_id TEXT REFERENCES complaints(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('photo','video','audio')),
+          filename TEXT NOT NULL UNIQUE,
+          mime TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          original_name TEXT NOT NULL,
+          uploaded_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL
+        );
+      `);
+      database.exec(`
+        INSERT INTO media (id, complaint_id, kind, filename, mime, size, original_name, uploaded_by, created_at)
+        SELECT id, complaint_id, kind, filename, mime, size, original_name, uploaded_by, created_at FROM media_legacy;
+      `);
+      database.exec("DROP TABLE media_legacy;");
+      database.exec("COMMIT;");
+      database.exec("CREATE INDEX IF NOT EXISTS idx_media_complaint ON media(complaint_id);");
+      console.log("[db] Migrated media table to support audio attachments.");
+    } catch (error) {
+      database.exec("ROLLBACK;");
+      throw error;
+    } finally {
+      database.exec("PRAGMA foreign_keys = ON;");
+    }
+  } catch (error) {
+    console.warn("[db] media kind migration skipped:", error);
+  }
+}
+
 function initSchema(database: DatabaseSync) {
   database.exec("PRAGMA journal_mode = WAL;");
   database.exec("PRAGMA foreign_keys = ON;");
@@ -154,7 +201,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE TABLE IF NOT EXISTS media (
   id TEXT PRIMARY KEY,
   complaint_id TEXT REFERENCES complaints(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('photo','video')),
+  kind TEXT NOT NULL CHECK (kind IN ('photo','video','audio')),
   filename TEXT NOT NULL UNIQUE,
   mime TEXT NOT NULL,
   size INTEGER NOT NULL,
@@ -185,6 +232,8 @@ UPDATE complaints SET title = REPLACE(title, 'Riverton', 'Hyderabad') WHERE titl
 UPDATE users SET city = 'Hyderabad' WHERE city = 'Riverton' OR city IS NULL;
 UPDATE users SET organisation = 'Greater Hyderabad Municipal Corporation (GHMC)' WHERE organisation LIKE '%Riverton%';
 `);
+
+  migrateMediaKinds(database);
 
   try {
     database.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0;");
@@ -401,10 +450,16 @@ export function nextComplaintId(): string {
   const year = new Date().getFullYear();
   const name = `complaint-${year}`;
   const row = queryOne<{ value: number }>("SELECT value FROM counters WHERE name = ?", [name]);
-  const next = (row?.value ?? 147) + 1;
+  let next = Math.max(row?.value ?? 147, 147);
+  let id: string;
+  // Seeded complaints and the counter can drift apart, so skip ids already taken.
+  do {
+    next += 1;
+    id = `CF-${year}-${String(next).padStart(4, "0")}`;
+  } while (queryOne("SELECT 1 AS one FROM complaints WHERE id = ?", [id]));
   execute(
     "INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
     [name, next]
   );
-  return `CF-${year}-${String(next).padStart(4, "0")}`;
+  return id;
 }

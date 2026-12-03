@@ -27,6 +27,7 @@ import { useComplaints } from "@/store/ComplaintsContext";
 import { CATEGORIES, categoryMeta } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { getCurrentPosition, reverseGeocode, getCityCoordinates } from "@/lib/location";
+import { uploadMedia } from "@/lib/api";
 import type { CategoryId } from "@/types";
 
 function getSupportedMimeType(): string {
@@ -253,23 +254,7 @@ export default function VoiceReport() {
         type: mimeType || "audio/webm",
       });
 
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const mediaRes = await fetch("/api/complaints/media", {
-        method: "POST",
-        body: formData,
-        headers: {
-          Accept: "application/json",
-        },
-      });
-
-      if (!mediaRes.ok) {
-        const errJson = await mediaRes.json().catch(() => ({}));
-        throw new Error(errJson.error || "Failed to upload audio recording.");
-      }
-
-      const mediaData = (await mediaRes.json()) as { id: string; url: string };
+      const mediaData = await uploadMedia(file);
       const mediaId = mediaData.id;
 
       // 2. Submit complaint with audio attached

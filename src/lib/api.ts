@@ -80,7 +80,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 
 export interface UploadResult {
   id: string;
-  kind: "photo" | "video";
+  kind: "photo" | "video" | "audio";
   url: string;
   size: number;
 }
