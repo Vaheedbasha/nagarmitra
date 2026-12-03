@@ -29,7 +29,7 @@ import { CATEGORIES, TOP_CATEGORY_IDS, categoryMeta } from "@/lib/constants";
 import { SEVERITY_FACTORS, priorityFromScore, scoreFromFactors } from "@/data/complaints";
 import { uploadMedia } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
-import { getCityCoordinates } from "@/lib/location";
+import { getCityCoordinates, reverseGeocode } from "@/lib/location";
 import type { CategoryId, Complaint, PriorityFactors } from "@/types";
 
 const SEVERITIES = [
@@ -56,21 +56,6 @@ interface GeocodeResult {
   lng: number;
 }
 
-
-
-async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
-  try {
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
-      { headers: { accept: "application/json" } }
-    );
-    if (!response.ok) return null;
-    const data = (await response.json()) as { display_name?: string };
-    return data.display_name ?? null;
-  } catch {
-    return null;
-  }
-}
 
 export default function ManualReport() {
   const navigate = useNavigate();
@@ -122,8 +107,8 @@ export default function ManualReport() {
       setAddress(label);
       return;
     }
-    const resolved = await reverseGeocode(lat, lng);
-    if (resolved) setAddress(resolved);
+    const geo = await reverseGeocode(lat, lng);
+    if (geo.fullAddress) setAddress(geo.fullAddress);
   };
 
   const useMyLocation = () => {

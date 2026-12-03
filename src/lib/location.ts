@@ -138,9 +138,33 @@ export async function getCurrentPosition(): Promise<GeoLocationResult> {
 /**
  * Reverse geocodes latitude and longitude into human-readable Indian street address.
  */
+function cleanPart(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Builds a short, readable address: locality, city, state and PIN — no repeated
+ * administrative layers and never the full Nominatim display name.
+ */
+function buildShortAddress(parts: Array<string | undefined>, postcode: string): string {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const raw of parts) {
+    const value = cleanPart(raw);
+    if (!value || /^india$/i.test(value)) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(value);
+    if (kept.length === 3) break;
+  }
+  const pin = cleanPart(postcode);
+  return [...kept, pin].filter(Boolean).join(", ");
+}
+
 export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeResult> {
   try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`;
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`;
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
@@ -152,14 +176,20 @@ export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeR
     const data = await res.json();
     const addr = data.address || {};
 
-    const road = addr.road || addr.street || addr.pedestrian || addr.lane || "";
-    const suburb = addr.suburb || addr.neighbourhood || addr.residential || addr.subdistrict || "";
-    const city = addr.city || addr.town || addr.city_district || addr.district || addr.state_district || "";
-    const state = addr.state || "";
-    const postcode = addr.postcode || "";
+    const road = cleanPart(addr.road || addr.street || addr.pedestrian || addr.lane);
+    const suburb = cleanPart(
+      addr.suburb || addr.neighbourhood || addr.residential || addr.village || addr.hamlet
+    );
+    const city = cleanPart(
+      addr.city || addr.town || addr.city_district || addr.district || addr.state_district
+    );
+    const state = cleanPart(addr.state);
+    const postcode = cleanPart(addr.postcode);
 
-    const parts = [road, suburb, city, state, postcode].filter(Boolean);
-    const fullAddress = parts.join(", ") || data.display_name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    // Prefer street-level detail; fall back to locality → city → state.
+    const detailed = buildShortAddress([road, suburb, city, state], postcode);
+    const fallback = buildShortAddress([suburb, city, state], postcode);
+    const fullAddress = detailed || fallback || `Near GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 
     return {
       fullAddress,
