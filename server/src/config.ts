@@ -73,14 +73,14 @@ export const config = {
   },
   email: {
     resendApiKey: env.RESEND_API_KEY ?? "",
-    fromEmail: env.MAIL_FROM_ADDRESS ?? env.RESEND_FROM_EMAIL ?? "NagarMitra <vaheedbasha544@gmail.com>",
+    fromEmail: env.MAIL_FROM_ADDRESS ?? env.RESEND_FROM_EMAIL ?? "NagarMitra <onboarding@resend.dev>",
     smtp: {
-      host: env.MAIL_HOST ?? env.SMTP_HOST ?? "smtp.gmail.com",
+      host: env.MAIL_HOST ?? env.SMTP_HOST ?? "",
       port: Number(env.MAIL_PORT ?? env.SMTP_PORT ?? 587),
       secure: env.MAIL_PORT === "465" || env.MAIL_ENCRYPTION === "ssl",
-      user: env.MAIL_USERNAME ?? env.SMTP_USER ?? env.GMAIL_USER ?? "vaheedbasha544@gmail.com",
+      user: env.MAIL_USERNAME ?? env.SMTP_USER ?? env.GMAIL_USER ?? "",
       pass: env.MAIL_PASSWORD ?? env.SMTP_PASS ?? env.SMTP_PASSWORD ?? env.GMAIL_APP_PASSWORD ?? "",
-      from: env.MAIL_FROM_ADDRESS ?? "NagarMitra <vaheedbasha544@gmail.com>",
+      from: env.MAIL_FROM_ADDRESS ?? "",
     },
   },
   publicAppUrl: env.PUBLIC_APP_URL ?? (isVercel ? "https://nagarmitra-sable.vercel.app" : "http://127.0.0.1:5173"),
@@ -88,4 +88,4 @@ export const config = {
 
 export const isAiConfigured = () => Boolean(config.ai.apiKey && config.ai.model);
 export const isEmailConfigured = () =>
-  Boolean(config.email.resendApiKey || (config.email.smtp.user && config.email.smtp.pass));
+  Boolean(config.email.resendApiKey || (config.email.smtp.host && config.email.smtp.user && config.email.smtp.pass));

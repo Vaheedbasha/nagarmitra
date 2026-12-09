@@ -32,10 +32,13 @@ export function verifySignedToken(token: string, expectedType: "verify" | "reset
   }
 }
 
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
 let smtpTransporter: Transporter | null = null;
 
 function getSmtpTransporter(): Transporter | null {
-  if (!smtpTransporter && config.email.smtp.user && config.email.smtp.pass) {
+  if (!smtpTransporter && config.email.smtp.host && config.email.smtp.user && config.email.smtp.pass) {
     smtpTransporter = nodemailer.createTransport({
       host: config.email.smtp.host,
       port: config.email.smtp.port,
@@ -86,8 +89,8 @@ export function buildVerificationHtml({ name, email, token, city }: Verification
             <td style="padding: 32px 28px;">
               <h2 style="margin: 0 0 12px; color: #0f172a; font-size: 20px; font-weight: 700;">Verify your email address</h2>
               <p style="margin: 0 0 20px; color: #475569; font-size: 14px; line-height: 1.6;">
-                Hello <strong>${name}</strong>,<br>
-                Thank you for joining NagarMitra for <strong>${city || "your city"}</strong>. To activate your account and start reporting civic issues directly to municipal ward teams, please verify your email address.
+                Hello <strong>${escapeHtml(name)}</strong>,<br>
+                Thank you for joining NagarMitra for <strong>${escapeHtml(city || "your city")}</strong>. To activate your account and start reporting civic issues directly to municipal ward teams, please verify your email address.
               </p>
 
               <!-- One-Click Button -->
@@ -249,7 +252,7 @@ export function buildPasswordResetHtml({ name, email, token }: PasswordResetEmai
             <td style="padding: 32px 28px;">
               <h2 style="margin: 0 0 12px; color: #0f172a; font-size: 20px; font-weight: 700;">Reset your account password</h2>
               <p style="margin: 0 0 20px; color: #475569; font-size: 14px; line-height: 1.6;">
-                Hello <strong>${name || "Citizen"}</strong>,<br>
+                Hello <strong>${escapeHtml(name || "Citizen")}</strong>,<br>
                 We received a request to reset the password for your NagarMitra account (<strong>${email}</strong>). Click the button below to set a new password:
               </p>
 
