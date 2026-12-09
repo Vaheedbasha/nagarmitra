@@ -150,8 +150,9 @@ authRouter.post("/register", async (req, res) => {
     expiresAt: session.expiresAt,
     user: publicUser(readSessionUser(id)),
     emailSent: emailResult.sent,
-    previewUrl: emailResult.previewUrl,
-    verifyToken,
+    // Never hand the verification link/token to the browser in production: it would let
+    // anyone verify an email address they do not own.
+    ...(config.isProduction ? {} : { previewUrl: emailResult.previewUrl, verifyToken }),
     emailError: emailResult.error,
   });
 });
@@ -700,7 +701,7 @@ authRouter.post("/resend-verification", optionalAuth, async (req, res) => {
   res.json({
     ok: true,
     emailSent: emailResult.sent,
-    previewUrl: emailResult.previewUrl,
+    ...(config.isProduction ? {} : { previewUrl: emailResult.previewUrl }),
     emailError: emailResult.error,
     message: "A new verification link has been dispatched to your email.",
   });
