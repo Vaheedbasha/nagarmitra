@@ -120,10 +120,11 @@ See `.env.example` for the full annotated list. Key values:
 | `UPLOAD_DIR` | Media directory (must be writable/persistent) |
 | `CORS_ORIGIN` | Comma-separated allowed browser origins |
 | `SESSION_DAYS` | Session lifetime |
+| `SESSION_SECRET` | Long random value that signs email verification links. Set it in production |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First-run administrator |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | AI provider (leave key empty to disable AI honestly) |
 | `NAGARMITRA_POSTGRES_URL` | Neon/Postgres URL used to persist the SQLite snapshot on serverless hosts (Vercel). Required there; without it data is lost on cold start |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | SMTP account for password-reset email. No credentials ship in the code |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | SMTP account for password-reset email (or use `RESEND_API_KEY`). No credentials ship in the code |
 | `VITE_API_URL` | API origin for production builds (empty = same origin / dev proxy) |
 | `VITE_MAP_TILE_URL`, `VITE_MAP_ATTRIBUTION` | Optional map tile provider |
 
@@ -150,21 +151,21 @@ All routes are under `/api`. Authenticated routes use `Authorization: Bearer <to
 **Other**
 `GET /health` · `GET /ai/status` · `POST /ai/triage` · `GET /notifications` · `POST /notifications/:id/read` · `POST /notifications/read-all`
 
-Responses are JSON. Errors use `{ "error": "message" }` with appropriate 4xx/5xx codes. Login, AI and upload routes are rate limited.
+Responses are JSON. Errors use `{ "error": "message" }` with appropriate 4xx/5xx codes. Login, password-reset email and AI routes are rate limited.
 
 ---
 
 ## 6. Testing
 
 ```bash
-npm run test:api       # 19 automated API tests (isolated temporary SQLite DB)
+npm run test:api       # 24 automated API tests (isolated temporary SQLite DB)
 npm run typecheck:api  # backend TypeScript
 npx tsc --noEmit       # frontend TypeScript
 npm run build          # frontend build + backend compile
 node scripts/smoke.mjs # live smoke test against http://127.0.0.1:8787
 ```
 
-The API suite covers: health, login, wrong password, seed integrity, **reporter privacy**, citizen registration, role rejection, validation, complaint creation and persistence, ownership checks, self-confirmation rejection, status updates, verification decisions, notifications, pending-official restrictions, AI not-configured behaviour, analytics and 404 handling.
+The API suite covers: health, login, wrong password, empty fresh start, password reset, login rate limiting, **reporter privacy**, citizen registration, role rejection, validation, complaint creation and persistence, ownership checks, self-confirmation rejection, status updates, verification decisions, notifications, pending-official restrictions, AI not-configured behaviour, analytics and 404 handling.
 
 ### Manual workflow checklist
 
@@ -221,6 +222,7 @@ Put TLS in front (Render/Railway/Fly/Nginx/Caddy). Because the API also serves t
 ### Production checklist
 
 - [ ] Strong `ADMIN_PASSWORD`, real `ADMIN_EMAIL`
+- [ ] Long random `SESSION_SECRET`
 - [ ] `CORS_ORIGIN` restricted to your real domain(s)
 - [ ] `NODE_ENV=production`
 - [ ] Persistent volumes for database **and** uploads
@@ -241,7 +243,7 @@ Put TLS in front (Render/Railway/Fly/Nginx/Caddy). Because the API also serves t
 * Authorization is checked in the API for every mutation. Citizens cannot call staff routes; pending officials are rejected; only admins approve officials.
 * Privacy: complaint DTOs exclude reporter name, phone, email and user id for citizens **and** staff.
 * Uploads: MIME allow-list, per-kind size limits, random names, DB-gated serving, `nosniff`, path traversal prevented via `path.basename`.
-* CORS allow-list, security headers, JSON body limit, rate limiting on auth/AI/upload, generic production error messages, audit log for staff actions.
+* CORS allow-list, security headers, JSON body limit, rate limiting on login, password-reset email and AI (in memory, per instance), generic production error messages, audit log for staff actions.
 * Secrets live in `.env` (git-ignored) and host secret stores; `.env.example` contains placeholders only.
 
 ---
@@ -250,7 +252,7 @@ Put TLS in front (Render/Railway/Fly/Nginx/Caddy). Because the API also serves t
 
 1. **AI requires credentials.** Without `AI_API_KEY` no AI runs; the UI says so and uses a rule-based draft. No fake responses are generated.
 2. **Speech recognition is browser/provider dependent.** Chrome/Edge send audio to their speech service; Firefox has no Web Speech API. The app fails visibly and offers manual entry.
-3. **Email is not configured.** Password reset returns a token only in development. Connect an email provider before relying on it in production.
+3. **Password reset needs an email provider.** Set `RESEND_API_KEY` or the `MAIL_*` variables. Without one, production answers that reset is unavailable; local development prints the link in the server console.
 4. **Full UI translation is partial.** The dictionary covers authentication, navigation, shared labels and the login/registration experience in EN/HI/TE. Some deep admin and legacy page copy remains English.
 5. **SQLite is single-instance.** Great for one container and small deployments; move to PostgreSQL before horizontal scaling.
 6. **Media is on local disk.** Fine with a persistent volume; use S3/R2 for multiple instances or CDN delivery.

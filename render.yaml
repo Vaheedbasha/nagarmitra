@@ -22,6 +22,12 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: RESEND_API_KEY
+        sync: false
+      - key: PUBLIC_APP_URL
+        sync: false
       - key: AI_API_KEY
         sync: false
       - key: AI_BASE_URL

@@ -150,11 +150,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 }
 
 /** Operational staff: an approved official or an administrator. */
+export function isStaffUser(user: { role: string; officialStatus: string | null }): boolean {
+  return user.role === "admin" || (user.role === "official" && user.officialStatus === "approved");
+}
+
 export function requireStaff(req: Request, res: Response, next: NextFunction) {
   requireAuth(req, res, () => {
-    const user = req.user!;
-    if (user.role === "admin") return next();
-    if (user.role === "official" && user.officialStatus === "approved") return next();
+    if (isStaffUser(req.user!)) return next();
     res.status(403).json({ error: "Staff access required" });
   });
 }

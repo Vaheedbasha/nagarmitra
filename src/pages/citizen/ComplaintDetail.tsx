@@ -39,7 +39,7 @@ export default function ComplaintDetail() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { upvote, complaints, myComplaints, addComment, deleteComplaint } = useComplaints();
-  const { user } = useAuth();
+  const { user, isStaff } = useAuth();
   const complaint = useComplaint(id);
 
   const isOwnReport = Boolean(
@@ -426,7 +426,7 @@ export default function ComplaintDetail() {
                 <p className="text-[10px] text-slate-400">
                   Posting as{" "}
                   <span className="font-semibold text-slate-700">{user?.name || "Citizen"}</span>{" "}
-                  ({user?.role === "admin" || user?.role === "official"
+                  ({isStaff
                     ? "Municipal Team"
                     : user?.area
                       ? `${user.area} Resident`

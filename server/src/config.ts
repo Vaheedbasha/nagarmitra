@@ -58,9 +58,9 @@ export const config = {
     .map((origin) => origin.trim())
     .filter(Boolean),
   sessionDays: Number(env.SESSION_DAYS ?? 7),
-  /** Seeded administrator. In production ADMIN_PASSWORD is required. */
+  /** Seeded administrator. In production ADMIN_PASSWORD is required; the default is for local development only. */
   adminEmail: (env.ADMIN_EMAIL ?? "admin@nagarmitra.local").toLowerCase(),
-  adminPassword: env.ADMIN_PASSWORD || "Admin@12345",
+  adminPassword: env.ADMIN_PASSWORD || (isProduction || isVercel ? "" : "Admin@12345"),
   ai: {
     apiKey: env.AI_API_KEY ?? "",
     baseUrl: (env.AI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),

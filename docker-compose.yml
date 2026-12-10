@@ -13,6 +13,9 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@nagarmitra.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://127.0.0.1:8787}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://127.0.0.1:8787}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
