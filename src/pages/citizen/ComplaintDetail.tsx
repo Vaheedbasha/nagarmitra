@@ -197,7 +197,7 @@ export default function ComplaintDetail() {
             <Icon size={11} />
             {category.label}
           </span>
-          <StatusChip status={complaint.status} size="sm" />
+          <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
           <PriorityChip priority={complaint.priority} score={complaint.score} size="sm" />
         </div>
         <h1 className="text-[21px] font-extrabold leading-tight sm:text-[26px]">
@@ -487,8 +487,8 @@ export default function ComplaintDetail() {
                 Current status
               </p>
               <div className="mt-1.5 flex items-center justify-between">
-                <p className="text-[15px] font-bold text-slate-900">{status.label}</p>
-                <StatusChip status={complaint.status} size="sm" />
+                <p className="text-[15px] font-bold text-slate-900">{complaint.invalid ? "Marked invalid" : status.label}</p>
+                <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
               </div>
             </div>
             <div className="space-y-2.5 px-4 py-3.5">
@@ -509,7 +509,7 @@ export default function ComplaintDetail() {
               <div className="flex items-center justify-between text-[11.5px]">
                 <span className="text-slate-500">Reported by</span>
                 <span className="inline-flex items-center gap-1 font-medium text-slate-700">
-                  <User size={11} /> You
+                  <User size={11} /> {complaint.isMine ? "You" : "A resident"}
                 </span>
               </div>
               <div className="flex items-start justify-between gap-2 border-t border-line pt-2.5 text-[11.5px]">
@@ -520,7 +520,11 @@ export default function ComplaintDetail() {
             {complaint.status !== "resolved" ? (
               <div className="border-t border-line bg-brand-50/40 px-4 py-3">
                 <p className="text-[11px] leading-relaxed text-brand-800">
-                  You'll be notified when the ward team updates this report.
+                  {complaint.invalid
+                    ? "The municipal team reviewed this report and marked it invalid."
+                    : complaint.isMine
+                      ? "Updates from the ward team appear under the bell icon."
+                      : "The ward team posts updates on this page."}
                 </p>
               </div>
             ) : (

@@ -33,7 +33,7 @@ export function ComplaintTable({
                 </span>
                 <div className="flex items-center gap-1.5">
                   <PriorityChip priority={complaint.priority} score={complaint.score} size="sm" />
-                  <StatusChip status={complaint.status} size="sm" />
+                  <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
                 </div>
               </div>
 
@@ -111,7 +111,7 @@ export function ComplaintTable({
                     <PriorityChip priority={complaint.priority} score={complaint.score} size="sm" />
                   </td>
                   <td className="px-4 py-3">
-                    <StatusChip status={complaint.status} size="sm" />
+                    <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Link

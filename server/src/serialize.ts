@@ -38,11 +38,33 @@ export interface ComplaintRow {
   assigned_official: string | null;
   assigned_at: string | null;
   sla_due: string | null;
+  ai_edited_at: string | null;
+  invalid_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export function serializeComplaint(row: ComplaintRow, viewerId?: string) {
+export interface Viewer {
+  id: string;
+  role: string;
+  officialStatus: string | null;
+}
+
+export function serializeComplaint(row: ComplaintRow, viewer?: Viewer) {
+  const viewerId = viewer?.id;
+  const staff = viewer ? isStaffUser(viewer) : false;
+  // Internal working data: only ever sent to an approved official or administrator.
+  const staffOnly = staff
+    ? {
+        escalationNote: row.escalation_note ?? undefined,
+        assignedOfficial: row.assigned_official ?? undefined,
+        staffNotes: queryAll<{ id: string; text: string; created_at: string; author: string }>(
+          `SELECT n.id, n.text, n.created_at, u.name AS author FROM staff_notes n
+           JOIN users u ON u.id = n.user_id WHERE n.complaint_id = ? ORDER BY n.created_at DESC`,
+          [row.id]
+        ).map((note) => ({ id: note.id, text: note.text, author: note.author, date: note.created_at.slice(0, 10) })),
+      }
+    : {};
   const reporter = queryOne<{ reports: number; trust: number }>(
     `SELECT COUNT(*) AS reports, COALESCE((SELECT trust_score FROM users WHERE id = ?), 70) AS trust
      FROM complaints WHERE reporter_id = ?`,
@@ -144,11 +166,13 @@ export function serializeComplaint(row: ComplaintRow, viewerId?: string) {
     comments,
     escalatedTo: row.escalated_to ?? undefined,
     escalationSla: row.escalation_sla ?? undefined,
-    escalationNote: row.escalation_note ?? undefined,
+    ...staffOnly,
     assignedDepartment: row.assigned_department ?? undefined,
-    assignedOfficial: row.assigned_official ?? undefined,
     assignedAt: row.assigned_at ?? undefined,
     slaDue: row.sla_due ?? undefined,
+    aiEdited: Boolean(row.ai_edited_at),
+    aiEditedAt: row.ai_edited_at?.slice(0, 10),
+    invalid: Boolean(row.invalid_at),
     isDemo: Boolean(row.is_demo),
     isMine: viewerId ? row.reporter_id === viewerId : false,
   };

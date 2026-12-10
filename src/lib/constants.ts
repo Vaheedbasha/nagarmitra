@@ -281,5 +281,3 @@ export const AREAS = [
   "Hitec City, Ward 15",
   "Kondapur, Ward 11",
 ];
-
-export const ADMIN_NAME = "Meera Shah";

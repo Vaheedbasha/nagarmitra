@@ -399,7 +399,7 @@ function SelectedPreview({
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
         <div className="absolute left-2.5 top-2.5 flex gap-1.5">
-          <StatusChip status={complaint.status} size="sm" />
+          <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
           <PriorityChip priority={complaint.priority} score={complaint.score} size="sm" />
         </div>
         <div className="absolute inset-x-3 bottom-2.5 flex items-center justify-between">

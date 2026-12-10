@@ -107,8 +107,8 @@ export default function Profile() {
       toast({ title: "Enter your current password", variant: "error" });
       return;
     }
-    if (newPassword.length < 8) {
-      toast({ title: "New password must be at least 8 characters", variant: "error" });
+    if (newPassword.length < 10) {
+      toast({ title: "New password must be at least 10 characters", variant: "error" });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -357,7 +357,7 @@ export default function Profile() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="new-pw" className="field-label">New Password (8+ characters)</label>
+                  <label htmlFor="new-pw" className="field-label">New Password (10+ characters)</label>
                   <input
                     id="new-pw"
                     type="password"

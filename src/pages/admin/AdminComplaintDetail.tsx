@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -31,7 +31,6 @@ import { Avatar, EmptyState } from "@/components/ui/Avatar";
 import { PriorityChip, StatusChip, Tag } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CATEGORIES, categoryMeta } from "@/lib/constants";
-import { priorityFromScore, scoreFromFactors } from "@/data/complaints";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 import type { CategoryId, StatusId } from "@/types";
 
@@ -61,17 +60,27 @@ const ACTIONS: {
   },
 ];
 
+const AUTHORITY_BY_CATEGORY: Partial<Record<CategoryId, string>> = {
+  roads: "@GHMCRoads",
+  water: "@WaterBoard",
+  drainage: "@CityDrainage",
+  electricity: "@CityElectricityDept",
+  waste: "@GHMCSanitation",
+};
+
 export default function AdminComplaintDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { complaints, updateStatus, updateComplaint, escalateComplaint } = useComplaints();
+  const { complaints, updateStatus, updateComplaint, escalateComplaint, addStaffNote } = useComplaints();
   const complaint = useComplaint(id);
   const [note, setNote] = useState("");
+  const [isResolving, setIsResolving] = useState(false);
+  const [resolution, setResolution] = useState("");
 
   // Escalation modal state
   const [isEscalateOpen, setIsEscalateOpen] = useState(false);
-  const [authorityTag, setAuthorityTag] = useState("@GHMCRoads");
+  const [authorityTag, setAuthorityTag] = useState("");
   const [escalationSla, setEscalationSla] = useState("Urgent 24hr");
   const [escalationNote, setEscalationNote] = useState("");
 
@@ -96,19 +105,51 @@ export default function AdminComplaintDetail() {
   const Icon = category.icon;
   const currentIndex = ["submitted", "review", "progress", "resolved"].indexOf(complaint.status);
 
-  const changeStatus = (status: StatusId, label: string) => {
-    updateStatus(
-      complaint.id,
-      status,
-      status === "resolved"
-        ? "Marked resolved by municipal operations. Field crew resolution logged."
-        : undefined
+  // The store shows the success message; this reports a failed save instead of staying silent.
+  const save = async (action: () => Promise<void>) => {
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      toast({
+        title: "Could not save",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "error",
+      });
+      return false;
+    }
+  };
+
+  const changeStatus = (status: StatusId) => {
+    // Closing a complaint needs a note on what was done.
+    if (status === "resolved") setIsResolving(true);
+    else void save(() => updateStatus(complaint.id, status));
+  };
+
+  const resolve = async () => {
+    if (await save(() => updateStatus(complaint.id, "resolved", resolution.trim()))) {
+      setIsResolving(false);
+      setResolution("");
+    }
+  };
+
+  const saveAssignment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const department = String(form.get("department") ?? "").trim();
+    const official = String(form.get("official") ?? "").trim();
+    const days = Number(form.get("days") ?? 0);
+    if (!department && !official && !days) {
+      toast({ title: "Enter a department, officer or deadline", variant: "error" });
+      return;
+    }
+    await save(() =>
+      updateComplaint(complaint.id, {
+        assignedDepartment: department || undefined,
+        assignedOfficial: official || undefined,
+        slaDays: days || undefined,
+      })
     );
-    toast({
-      title: `${label.replace("Mark ", "")} saved`,
-      description: `${complaint.id} status updated in central register.`,
-      variant: status === "resolved" ? "success" : "info",
-    });
   };
 
   return (
@@ -135,7 +176,7 @@ export default function AdminComplaintDetail() {
               <Icon size={11} />
               {category.label}
             </span>
-            <StatusChip status={complaint.status} size="sm" />
+            <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
             <PriorityChip priority={complaint.priority} score={complaint.score} size="sm" />
             <Tag tone="neutral">{complaint.id}</Tag>
             {complaint.escalatedTo && (
@@ -288,7 +329,12 @@ export default function AdminComplaintDetail() {
         </div>
 
         <div className="space-y-4">
-          <Panel title="Admin actions" subtitle="Updates the complaint locally">
+          <Panel title="Admin actions" subtitle="Updates the complaint record">
+            {complaint.invalid && (
+              <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-relaxed text-red-700">
+                Marked invalid during verification. Changing the status reopens it.
+              </p>
+            )}
             <div className="mb-3 flex items-center justify-between rounded-xl border border-line bg-slate-50/70 px-3 py-2.5">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
@@ -298,7 +344,7 @@ export default function AdminComplaintDetail() {
                   {complaint.timeline[currentIndex]?.label ?? "Submitted"}
                 </p>
               </div>
-              <StatusChip status={complaint.status} size="sm" />
+              <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
             </div>
 
             <div className="space-y-2">
@@ -311,7 +357,7 @@ export default function AdminComplaintDetail() {
                 return (
                   <button
                     key={action.status}
-                    onClick={() => changeStatus(action.status, action.label)}
+                    onClick={() => changeStatus(action.status)}
                     disabled={isCurrent || isPast}
                     className={cn(
                       "focus-ring flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition",
@@ -348,6 +394,31 @@ export default function AdminComplaintDetail() {
               })}
             </div>
 
+            {isResolving && complaint.status !== "resolved" && (
+              <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50/50 p-3">
+                <label htmlFor="resolution-note" className="field-label">
+                  What was done? (the reporter can see this)
+                </label>
+                <textarea
+                  id="resolution-note"
+                  value={resolution}
+                  onChange={(event) => setResolution(event.target.value)}
+                  rows={3}
+                  autoFocus
+                  placeholder="e.g. Pothole filled and road surface levelled on 12 March."
+                  className="field resize-none text-[11.5px]"
+                />
+                <div className="mt-2 flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setIsResolving(false)}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" disabled={resolution.trim().length < 5} onClick={() => void resolve()}>
+                    <CheckCircle2 size={13} /> Confirm resolved
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {/* Authority Escalation status card or action button */}
             {complaint.escalatedTo ? (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
@@ -371,7 +442,10 @@ export default function AdminComplaintDetail() {
             ) : (
               <button
                 type="button"
-                onClick={() => setIsEscalateOpen(true)}
+                onClick={() => {
+                  setAuthorityTag(AUTHORITY_BY_CATEGORY[complaint.category] ?? "");
+                  setIsEscalateOpen(true);
+                }}
                 className="focus-ring mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/90 py-2.5 text-xs font-bold text-amber-900 shadow-sm transition hover:bg-amber-100"
               >
                 <Send size={13} /> Escalate to Authority Handle
@@ -395,18 +469,81 @@ export default function AdminComplaintDetail() {
                 variant="outline"
                 className="mt-2 w-full"
                 disabled={note.trim().length === 0}
-                onClick={() => {
-                  toast({
-                    title: "Internal note saved",
-                    description: note.trim().slice(0, 80),
-                    variant: "success",
-                  });
-                  setNote("");
+                onClick={async () => {
+                  if (await save(() => addStaffNote(complaint.id, note.trim()))) setNote("");
                 }}
               >
                 <MessageSquare size={13} /> Save note
               </Button>
+              {complaint.staffNotes?.length ? (
+                <ul className="mt-3 space-y-2">
+                  {complaint.staffNotes.map((item) => (
+                    <li key={item.id} className="rounded-lg bg-slate-50 px-2.5 py-2">
+                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-700">{item.text}</p>
+                      <p className="mt-0.5 text-[9.5px] text-slate-400">
+                        {item.author} · {formatDate(item.date)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <p className="mt-2 text-[10px] text-slate-400">Notes are visible to municipal staff only.</p>
             </div>
+          </Panel>
+
+          <Panel title="Assignment" subtitle="Who is handling this, and by when">
+            <form
+              key={`${complaint.id}-${complaint.assignedDepartment}-${complaint.assignedOfficial}-${complaint.slaDue}`}
+              onSubmit={(event) => void saveAssignment(event)}
+              className="space-y-2.5"
+            >
+              <div>
+                <label htmlFor="assign-department" className="field-label">
+                  Department
+                </label>
+                <input
+                  id="assign-department"
+                  name="department"
+                  defaultValue={complaint.assignedDepartment ?? ""}
+                  maxLength={120}
+                  placeholder="Roads & Public Works"
+                  className="field text-[11.5px]"
+                />
+              </div>
+              <div>
+                <label htmlFor="assign-official" className="field-label">
+                  Officer
+                </label>
+                <input
+                  id="assign-official"
+                  name="official"
+                  defaultValue={complaint.assignedOfficial ?? ""}
+                  maxLength={120}
+                  placeholder="Name of the officer"
+                  className="field text-[11.5px]"
+                />
+              </div>
+              <div>
+                <label htmlFor="assign-days" className="field-label">
+                  Deadline (days from today)
+                </label>
+                <input
+                  id="assign-days"
+                  name="days"
+                  type="number"
+                  min={1}
+                  max={90}
+                  placeholder="3"
+                  className="field text-[11.5px]"
+                />
+                {complaint.slaDue && (
+                  <p className="mt-1 text-[10px] text-slate-500">Due {formatDate(complaint.slaDue.slice(0, 10))}</p>
+                )}
+              </div>
+              <Button type="submit" size="sm" variant="outline" className="w-full">
+                <Check size={13} /> Save assignment
+              </Button>
+            </form>
           </Panel>
 
           <PriorityScorePanel complaint={complaint} compact />
@@ -501,6 +638,7 @@ export default function AdminComplaintDetail() {
                   onChange={(e) => setAuthorityTag(e.target.value)}
                   className="field mt-1 min-h-[40px] py-1.5 text-xs"
                 >
+                  <option value="" disabled>Choose an agency</option>
                   <option value="@GHMCRoads">@GHMCRoads · Roads, Potholes & Footpaths</option>
                   <option value="@WaterBoard">@WaterBoard · Water Supply & Leakages</option>
                   <option value="@CityDrainage">@CityDrainage · Drainage, Flooding & Culverts</option>
@@ -536,6 +674,7 @@ export default function AdminComplaintDetail() {
                   placeholder="Specify ward supervisor instructions, crew requirements, or safety protocols..."
                   className="field mt-1 text-xs"
                 />
+                <p className="mt-1 text-[10px] text-slate-400">Visible to municipal staff only.</p>
               </div>
 
               <div className="rounded-xl bg-amber-50/70 p-3 text-[10.5px] leading-relaxed text-amber-800 border border-amber-200">
@@ -550,14 +689,10 @@ export default function AdminComplaintDetail() {
               <Button
                 size="sm"
                 className="bg-amber-600 hover:bg-amber-700 text-white"
-                onClick={() => {
-                  escalateComplaint(complaint.id, authorityTag, escalationSla, escalationNote);
-                  setIsEscalateOpen(false);
-                  toast({
-                    title: "Issue Escalated",
-                    description: `Dispatched to ${authorityTag} with ${escalationSla} target.`,
-                    variant: "success",
-                  });
+                disabled={!authorityTag}
+                onClick={async () => {
+                  if (await save(() => escalateComplaint(complaint.id, authorityTag, escalationSla, escalationNote)))
+                    setIsEscalateOpen(false);
                 }}
               >
                 <Send size={13} /> Confirm Escalation
@@ -653,24 +788,16 @@ export default function AdminComplaintDetail() {
               </Button>
               <Button
                 size="sm"
-                onClick={() => {
-                  const updatedFactors = { ...complaint.factors, severity: editSeverity };
-                  const newScore = scoreFromFactors(updatedFactors);
-                  updateComplaint(complaint.id, {
-                    category: editCategory,
-                    aiSummary: editAiSummary,
-                    factors: updatedFactors,
-                    score: newScore,
-                    priority: priorityFromScore(newScore),
-                    aiEdited: true,
-                    aiEditedAt: new Date().toISOString().split("T")[0],
-                  });
-                  setIsEditAiOpen(false);
-                  toast({
-                    title: "Summary Updated",
-                    description: "Category and severity updated by administrator.",
-                    variant: "success",
-                  });
+                disabled={editAiSummary.trim().length < 5}
+                onClick={async () => {
+                  const saved = await save(() =>
+                    updateComplaint(complaint.id, {
+                      category: editCategory,
+                      aiSummary: editAiSummary.trim(),
+                      severity: editSeverity,
+                    })
+                  );
+                  if (saved) setIsEditAiOpen(false);
                 }}
               >
                 <Check size={13} /> Save Changes

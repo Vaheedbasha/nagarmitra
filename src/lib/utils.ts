@@ -2,6 +2,22 @@ export function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
+/** Builds a CSV file and downloads it. Safe for "#", commas, quotes and spreadsheet formulas. */
+export function downloadCsv(filename: string, rows: Array<Array<string | number | null | undefined>>) {
+  const cell = (value: string | number | null | undefined) => {
+    let text = String(value ?? "");
+    // Citizen-written text must not run as a formula when the file is opened in a spreadsheet.
+    if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const csv = rows.map((row) => row.map(cell).join(",")).join("\r\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
 export function formatDate(iso: string, opts?: Intl.DateTimeFormatOptions) {
   const date = new Date(`${iso}T09:00:00`);
   if (Number.isNaN(date.getTime())) return iso;
@@ -10,7 +26,7 @@ export function formatDate(iso: string, opts?: Intl.DateTimeFormatOptions) {
 
 export function timeAgo(iso: string) {
   const date = new Date(`${iso}T09:00:00`).getTime();
-  const today = new Date("2026-11-25T09:00:00").getTime();
+  const today = new Date().setHours(9, 0, 0, 0);
   const days = Math.max(0, Math.round((today - date) / 86400000));
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";

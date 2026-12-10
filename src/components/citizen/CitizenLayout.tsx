@@ -17,6 +17,7 @@ import { useAuth } from "@/store/AuthContext";
 import { translate } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { CityPickerModal } from "@/components/citizen/CityPickerModal";
+import { NotificationsBell } from "@/components/admin/NotificationsBell";
 
 const NAV = [
   { to: "/", key: "home" as const, icon: Home, end: true },
@@ -125,6 +126,7 @@ export function CitizenLayout() {
 
             {user ? (
               <>
+                <NotificationsBell key={user.id} complaintBase="/reports" />
                 <Link
                   to="/profile"
                   className="focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-brand-50 text-[11px] font-bold text-brand-700 ring-1 ring-inset ring-brand-100"
