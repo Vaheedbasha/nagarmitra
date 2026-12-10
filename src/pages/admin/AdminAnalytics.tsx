@@ -23,7 +23,7 @@ import { PriorityChip } from "@/components/ui/Badge";
 import { useToast } from "@/store/ToastContext";
 import { useComplaints } from "@/store/ComplaintsContext";
 import { deriveAnalytics } from "@/lib/derive";
-import { timeAgo } from "@/lib/utils";
+import { downloadCsv, timeAgo } from "@/lib/utils";
 
 export default function AdminAnalytics() {
   const { toast } = useToast();
@@ -34,7 +34,7 @@ export default function AdminAnalytics() {
     AREA_HOTSPOTS,
     CATEGORY_BREAKDOWN,
     PRIORITY_BREAKDOWN,
-    REPORTS_TREND,
+    MONTHLY_TREND,
     WEEKLY_TREND,
     RESOLUTION_PERFORMANCE,
     OVERVIEW_STATS,
@@ -57,12 +57,7 @@ export default function AdminAnalytics() {
       ["Category", "Reports"],
       ...CATEGORY_BREAKDOWN.map((item) => [item.label, String(item.value)]),
     ];
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    link.download = `nagarmitra-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    downloadCsv(`nagarmitra-analytics-${new Date().toISOString().slice(0, 10)}.csv`, rows);
     toast({ title: "Analytics exported", description: "CSV downloaded from live records.", variant: "success" });
   };
 
@@ -101,7 +96,6 @@ export default function AdminAnalytics() {
           label="Avg. resolution time"
           value={RESOLUTION_PERFORMANCE.avgDays === null ? "—" : `${RESOLUTION_PERFORMANCE.avgDays} days`}
           icon={Gauge}
-          trend={0}
           tone="brand"
           hint="Across all categories"
         />
@@ -109,7 +103,6 @@ export default function AdminAnalytics() {
           label="On-time resolution"
           value={RESOLUTION_PERFORMANCE.onTimeRate === null ? "Not tracked" : `${RESOLUTION_PERFORMANCE.onTimeRate}%`}
           icon={CheckCircle2}
-          trend={0}
           tone="teal"
           hint="Within ward SLA"
         />
@@ -117,7 +110,6 @@ export default function AdminAnalytics() {
           label="Resolution rate"
           value={`${RESOLUTION_PERFORMANCE.resolutionRate}%`}
           icon={RotateCcw}
-          trend={0}
           tone="amber"
           hint="Resolved ÷ total reports"
         />
@@ -125,7 +117,6 @@ export default function AdminAnalytics() {
           label="Community confirmations"
           value={`${RESOLUTION_PERFORMANCE.confirmations}`}
           icon={ThumbsUp}
-          trend={0}
           tone="slate"
           hint="Persisted citizen confirmations"
         />
@@ -143,7 +134,7 @@ export default function AdminAnalytics() {
           }
         >
           <AreaChart
-            data={range === "7d" ? WEEKLY_TREND : REPORTS_TREND}
+            data={range === "7d" ? WEEKLY_TREND : MONTHLY_TREND}
             series={[
               { key: "reports", label: "Submitted", color: "#4F46E5" },
               { key: "resolved", label: "Resolved", color: "#14B8A6" },
@@ -154,46 +145,29 @@ export default function AdminAnalytics() {
 
         <Panel title="Priority breakdown" subtitle="Share of all reports">
           <DonutChart data={PRIORITY_BREAKDOWN} centerLabel="Reports" />
-          <div className="mt-4 rounded-lg border border-line bg-slate-50/60 p-2.5">
-            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-700">
-              <Sparkles size={12} className="text-brand-500" />
-              Priority mix is stable
-            </p>
-            <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">
-              Critical reports are down 2 points month-on-month, while high priority holds at 21%.
-            </p>
-          </div>
+          <p className="mt-4 flex items-center gap-1.5 rounded-lg border border-line bg-slate-50/60 p-2.5 text-[10.5px] text-slate-600">
+            <Sparkles size={12} className="shrink-0 text-brand-500" />
+            {OVERVIEW_STATS.highPriority} of {OVERVIEW_STATS.total} reports are high or critical priority.
+          </p>
         </Panel>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Issues by category" subtitle="Total reports in the selected period">
+        <Panel title="Issues by category" subtitle="All reports">
           <BarChart data={CATEGORY_BREAKDOWN} height={236} />
         </Panel>
 
-        <Panel
-          title="Resolution performance"
-          subtitle="Weekly on-time completion rate"
-          action={
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
-              Target 85%
-            </span>
-          }
-        >
+        <Panel title="Resolved per month" subtitle="Last six months">
           <BarChart
-            data={RESOLUTION_PERFORMANCE.weekly.map((item) => ({
-              ...item,
-              color: item.value >= 85 ? "#14B8A6" : "#F59E0B",
-            }))}
+            data={MONTHLY_TREND.map((month) => ({ label: month.label, value: month.resolved, color: "#14B8A6" }))}
             height={170}
             compact
-            unit="%"
           />
           <div className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3">
             {[
-              { label: "Resolved this month", value: "247" },
-              { label: "Avg. first response", value: "6.4 h" },
-              { label: "Wards above target", value: "6 / 8" },
+              { label: "Resolved this month", value: RESOLUTION_PERFORMANCE.resolvedThisMonth },
+              { label: "Still open", value: RESOLUTION_PERFORMANCE.open },
+              { label: "Past deadline", value: RESOLUTION_PERFORMANCE.overdue },
             ].map((item) => (
               <div key={item.label}>
                 <p className="font-display text-[15px] font-extrabold text-slate-900">
@@ -219,7 +193,7 @@ export default function AdminAnalytics() {
 
         <Panel
           title="Resolution by area"
-          subtitle="Resolved vs reported, last 30 days"
+          subtitle="Resolved vs reported"
           className="xl:col-span-2"
           flush
         >
@@ -272,6 +246,9 @@ export default function AdminAnalytics() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Panel title="Most confirmed report" subtitle="Community engagement" flush>
+          {!topComplaint ? (
+            <p className="p-4 text-[11px] text-slate-400 sm:p-5">No reports yet.</p>
+          ) : (
           <div className="flex items-center gap-3 p-4 sm:p-5">
             {topComplaint.photo ? (
               <img
@@ -295,6 +272,7 @@ export default function AdminAnalytics() {
               </div>
             </div>
           </div>
+          )}
         </Panel>
 
         <Panel title="Municipal Analytics Engine" subtitle="Live Ward Aggregation" flush>

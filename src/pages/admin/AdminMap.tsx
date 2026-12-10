@@ -171,7 +171,7 @@ export default function AdminMap() {
               )}
               <div className="p-3.5">
                 <div className="flex flex-wrap items-center gap-1">
-                  <StatusChip status={selected.status} size="sm" />
+                  <StatusChip status={selected.status} invalid={selected.invalid} size="sm" />
                   <PriorityChip priority={selected.priority} score={selected.score} size="sm" />
                 </div>
                 <h3 className="mt-2 text-[13px] font-bold leading-snug text-slate-900">

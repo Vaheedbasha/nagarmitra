@@ -97,7 +97,7 @@ complaintRouter.get("/", optionalAuth, async (req, res) => {
   );
 
   res.json({
-    items: rows.map((row) => serializeComplaint(row, req.user?.id)),
+    items: rows.map((row) => serializeComplaint(row, req.user)),
     total,
     page,
     pageSize,
@@ -145,7 +145,7 @@ complaintRouter.get("/:id", optionalAuth, async (req, res) => {
     }
   }
   if (!row) return bad(res, 404, "Complaint not found");
-  res.json({ complaint: serializeComplaint(row, req.user?.id) });
+  res.json({ complaint: serializeComplaint(row, req.user) });
 });
 
 complaintRouter.post("/", requireAuth, async (req, res) => {
@@ -275,7 +275,7 @@ complaintRouter.post("/", requireAuth, async (req, res) => {
     }
   }
 
-  res.status(201).json({ complaint: serializeComplaint(created, req.user!.id) });
+  res.status(201).json({ complaint: serializeComplaint(created, req.user) });
 });
 
 /** Owner edits are allowed while the complaint is still open. */
@@ -307,7 +307,7 @@ complaintRouter.patch("/:id", requireAuth, async (req, res) => {
   } else {
     queueCloudSync();
   }
-  res.json({ complaint: serializeComplaint(queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [row.id])!, req.user!.id) });
+  res.json({ complaint: serializeComplaint(queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [row.id])!, req.user) });
 });
 
 /** Delete complaint by citizen (own report), admin or approved official. */
@@ -368,7 +368,7 @@ complaintRouter.post("/:id/confirm", requireAuth, async (req, res) => {
       console.warn("[complaints] cloud sync error:", e);
     }
   }
-  res.json({ complaint: serializeComplaint(row, req.user!.id) });
+  res.json({ complaint: serializeComplaint(row, req.user) });
 });
 
 complaintRouter.post("/:id/comments", requireAuth, async (req, res) => {
@@ -393,7 +393,7 @@ complaintRouter.post("/:id/comments", requireAuth, async (req, res) => {
       console.warn("[complaints] cloud sync error:", e);
     }
   }
-  res.status(201).json({ complaint: serializeComplaint(row, req.user!.id) });
+  res.status(201).json({ complaint: serializeComplaint(row, req.user) });
 });
 
 /** Standalone upload; media is linked to a complaint at submission time. */
@@ -472,7 +472,7 @@ complaintRouter.post("/:id/media", requireAuth, upload.single("file"), async (re
   }
   res.status(201).json({
     media: { id, kind, url: `/api/media/${id}` },
-    complaint: serializeComplaint(queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [row.id])!, req.user!.id),
+    complaint: serializeComplaint(queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [row.id])!, req.user),
   });
 });
 

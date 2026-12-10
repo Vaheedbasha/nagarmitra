@@ -21,7 +21,6 @@ export function deriveAnalytics(complaints: Complaint[]) {
     progress,
     resolved,
     highPriority: highPriority + critical,
-    trends: { total: 0, pending: 0, progress: 0, resolved: 0, highPriority: 0 },
   };
 
   // Reports and resolutions per calendar day for the last 14 days.
@@ -53,7 +52,7 @@ export function deriveAnalytics(complaints: Complaint[]) {
     const date = new Date();
     date.setDate(1);
     date.setMonth(date.getMonth() - (5 - index));
-    const prefix = date.toISOString().slice(0, 7);
+    const prefix = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     return {
       label: MONTHS[date.getMonth()],
       reports: complaints.filter((c) => c.date.startsWith(prefix)).length,
@@ -110,7 +109,16 @@ export function deriveAnalytics(complaints: Complaint[]) {
       ) / 10
     : null;
 
-  const withSla = complaints.filter((complaint) => complaint.slaDue);
+  // Only complaints whose outcome is known count: resolved, or already past the deadline.
+  const now = Date.now();
+  const withSla = complaints.filter(
+    (complaint) =>
+      complaint.slaDue && (complaint.status === "resolved" || new Date(complaint.slaDue).getTime() < now)
+  );
+  const overdue = complaints.filter(
+    (complaint) =>
+      complaint.status !== "resolved" && complaint.slaDue && new Date(complaint.slaDue).getTime() < now
+  ).length;
   const onTime = withSla.filter(
     (complaint) =>
       complaint.status === "resolved" &&
@@ -124,10 +132,9 @@ export function deriveAnalytics(complaints: Complaint[]) {
     onTimeRate,
     confirmations,
     resolutionRate: total ? Math.round((resolved / total) * 100) : 0,
-    weekly: months.map((month, index) => ({
-      label: `M${index + 1}`,
-      value: month.resolved,
-    })),
+    resolvedThisMonth: months[months.length - 1].resolved,
+    open: total - resolved,
+    overdue,
   };
 
   return {

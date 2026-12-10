@@ -9,14 +9,18 @@ export function Dot({ className }: { className?: string }) {
 
 export function StatusChip({
   status,
+  invalid,
   size = "md",
   className,
 }: {
   status: StatusId;
+  invalid?: boolean;
   size?: "sm" | "md";
   className?: string;
 }) {
-  const meta = statusMeta(status);
+  const meta = invalid
+    ? { label: "Invalid", chip: "border-red-200 bg-red-50 text-red-700", dot: "bg-red-500" }
+    : statusMeta(status);
   return (
     <span
       className={cn(

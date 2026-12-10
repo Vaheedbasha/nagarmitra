@@ -100,6 +100,10 @@ export interface Complaint {
   assignedOfficial?: string;
   assignedAt?: string;
   slaDue?: string;
+  /** Marked invalid by the municipal team during verification. */
+  invalid?: boolean;
+  /** Sent only to municipal staff. */
+  staffNotes?: { id: string; text: string; author: string; date: string }[];
   isDemo?: boolean;
   isMine?: boolean;
   /** Legacy demo field retained so the original seed module still type-checks. */

@@ -270,6 +270,151 @@ test("analytics are computed from database records", async () => {
   assert.ok(response.json.byCategory.every((entry: any) => typeof entry.count === "number"));
 });
 
+/** The complaint as a signed-out visitor, its reporter and an administrator each receive it. */
+async function viewsOf(id: string) {
+  const [visitor, reporter, staff] = await Promise.all(
+    [undefined, citizenToken, adminToken].map(async (token) => (await call(`/api/complaints/${id}`, { token })).json.complaint)
+  );
+  return { visitor, reporter, staff };
+}
+
+async function fileReport(title: string) {
+  const response = await call("/api/complaints", {
+    method: "POST",
+    token: citizenToken,
+    body: {
+      title,
+      description: "A description that is comfortably longer than the minimum length.",
+      category: "roads",
+      location: "Plot #12, Madhapur",
+      city: "Hyderabad",
+      lat: 17.4,
+      lng: 78.4,
+    },
+  });
+  assert.equal(response.status, 201);
+  return response.json.complaint.id as string;
+}
+
+const timelineStage = (complaint: any) => complaint.timeline.find((event: any) => event.current)?.status;
+
+test("dispatch instructions, officer names and internal notes reach staff only", async () => {
+  const id = await fileReport("Report used for the privacy test");
+  const escalated = await call(`/api/admin/complaints/${id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { escalateTo: "@GHMCRoads", escalationNote: "secret-dispatch", assignedOfficial: "secret-officer" },
+  });
+  assert.equal(escalated.status, 200);
+  const noted = await call(`/api/admin/complaints/${id}/notes`, {
+    method: "POST",
+    token: adminToken,
+    body: { text: "secret-note" },
+  });
+  assert.equal(noted.status, 201);
+
+  const { visitor, reporter, staff } = await viewsOf(id);
+  for (const view of [visitor, reporter]) {
+    assert.equal(JSON.stringify(view).includes("secret-"), false);
+  }
+  assert.equal(staff.escalationNote, "secret-dispatch");
+  assert.equal(staff.assignedOfficial, "secret-officer");
+  assert.equal(staff.staffNotes[0].text, "secret-note");
+  assert.equal(JSON.stringify((await call("/api/complaints")).json).includes("secret-"), false);
+
+  const refused = await call(`/api/admin/complaints/${id}/notes`, {
+    method: "POST",
+    token: citizenToken,
+    body: { text: "citizen note" },
+  });
+  assert.equal(refused.status, 403);
+
+  assert.equal(visitor.status, "review");
+  assert.equal(timelineStage(visitor), "review");
+});
+
+test("a field check keeps the dispatch instruction", async () => {
+  const id = await fileReport("Report used for the field check test");
+  await call(`/api/admin/complaints/${id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { escalateTo: "@GHMCRoads", escalationNote: "bring a ladder" },
+  });
+  await call(`/api/admin/complaints/${id}/verification`, {
+    method: "POST",
+    token: adminToken,
+    body: { decision: "field_check" },
+  });
+  assert.equal((await viewsOf(id)).staff.escalationNote, "bring a ladder");
+});
+
+test("an invalid report is labelled until staff reopen it", async () => {
+  const id = await fileReport("Report used for the invalid test");
+  const decide = (decision: string) =>
+    call(`/api/admin/complaints/${id}/verification`, { method: "POST", token: adminToken, body: { decision } });
+
+  await decide("rejected");
+  assert.equal((await viewsOf(id)).visitor.invalid, true);
+
+  await call(`/api/admin/complaints/${id}`, { method: "PATCH", token: adminToken, body: { status: "review" } });
+  assert.equal((await viewsOf(id)).visitor.invalid, false);
+
+  await decide("rejected");
+  await decide("approved");
+  assert.equal((await viewsOf(id)).visitor.invalid, false);
+});
+
+test("approving a report moves its timeline forward", async () => {
+  const id = await fileReport("Report used for the timeline test");
+  await call(`/api/admin/complaints/${id}/verification`, {
+    method: "POST",
+    token: adminToken,
+    body: { decision: "approved" },
+  });
+  const { visitor } = await viewsOf(id);
+  assert.equal(visitor.status, "review");
+  assert.equal(timelineStage(visitor), "review");
+});
+
+test("staff edits to summary, category and severity are saved and rescored", async () => {
+  const id = await fileReport("Report used for the summary test");
+  const before = (await viewsOf(id)).staff;
+  const edit = await call(`/api/admin/complaints/${id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { category: "electricity", aiSummary: "Corrected by operations.", severity: 100 },
+  });
+  assert.equal(edit.status, 200);
+
+  const { visitor } = await viewsOf(id);
+  assert.equal(visitor.category, "electricity");
+  assert.equal(visitor.aiSummary, "Corrected by operations.");
+  assert.equal(visitor.factors.severity, 100);
+  assert.ok(visitor.score > before.score);
+  assert.equal(visitor.aiEdited, true);
+
+  const invalidCategory = await call(`/api/admin/complaints/${id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { category: "nonsense" },
+  });
+  assert.equal(invalidCategory.status, 400);
+});
+
+test("settings are saved and only an administrator can change them", async () => {
+  const body = { municipalityName: "Test Corporation", contactEmail: "ops@example.com", reviewTargetHours: 24 };
+  assert.equal((await call("/api/admin/settings", { method: "PATCH", token: citizenToken, body })).status, 403);
+  assert.equal((await call("/api/admin/settings", { method: "PATCH", token: adminToken, body })).status, 200);
+  assert.deepEqual((await call("/api/admin/settings", { token: adminToken })).json.settings, body);
+});
+
+test("the reporter is notified of a status change", async () => {
+  const id = await fileReport("Report used for the notification test");
+  await call(`/api/admin/complaints/${id}`, { method: "PATCH", token: adminToken, body: { status: "progress" } });
+  const list = await call("/api/notifications", { token: citizenToken });
+  assert.ok(list.json.items.some((item: any) => item.complaintId === id && item.title.includes("In Progress")));
+});
+
 test("unknown API routes return JSON 404", async () => {
   const response = await call("/api/does-not-exist");
   assert.equal(response.status, 404);

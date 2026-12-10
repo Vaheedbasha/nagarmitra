@@ -71,8 +71,8 @@ export default function ForgotPassword() {
     event.preventDefault();
     setError(null);
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters long.");
+    if (password.length < 10) {
+      setError("Password must be at least 10 characters long.");
       return;
     }
     if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
@@ -165,7 +165,7 @@ export default function ForgotPassword() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="field text-xs"
-                      placeholder="At least 8 characters (letters + numbers)"
+                      placeholder="At least 10 characters (letters + numbers)"
                       autoComplete="new-password"
                       required
                     />

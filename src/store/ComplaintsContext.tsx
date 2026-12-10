@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/store/AuthContext";
 import { useToast } from "@/store/ToastContext";
 import type {
+  CategoryId,
   Complaint,
   ComplaintStats,
   CreateComplaintInput,
@@ -35,7 +36,9 @@ interface StaffUpdate {
   escalationSla?: string;
   escalationNote?: string;
   note?: string;
-  [key: string]: unknown;
+  category?: CategoryId;
+  aiSummary?: string;
+  severity?: number;
 }
 
 interface ComplaintsContextValue {
@@ -49,6 +52,7 @@ interface ComplaintsContextValue {
   updateStatus: (id: string, status: StatusId, note?: string) => Promise<void>;
   updateComplaint: (id: string, updates: StaffUpdate) => Promise<void>;
   escalateComplaint: (id: string, authorityTag: string, sla?: string, note?: string) => Promise<void>;
+  addStaffNote: (id: string, text: string) => Promise<void>;
   decideVerification: (id: string, decision: VerificationDecision, note?: string) => Promise<void>;
   upvote: (id: string) => Promise<void>;
   addComment: (complaintId: string, text: string, author?: string) => Promise<void>;
@@ -311,6 +315,15 @@ export function ComplaintsProvider({ children }: { children: ReactNode }) {
     [bump, toast]
   );
 
+  const addStaffNote = useCallback(
+    async (id: string, text: string) => {
+      await api(`/api/admin/complaints/${encodeURIComponent(id)}/notes`, { method: "POST", body: { text } });
+      bump();
+      toast({ title: "Internal note saved", variant: "success" });
+    },
+    [bump, toast]
+  );
+
   const decideVerification = useCallback(
     async (id: string, decision: VerificationDecision, note = "") => {
       await api(`/api/admin/complaints/${encodeURIComponent(id)}/verification`, {
@@ -387,6 +400,7 @@ export function ComplaintsProvider({ children }: { children: ReactNode }) {
       updateStatus,
       updateComplaint,
       escalateComplaint,
+      addStaffNote,
       decideVerification,
       upvote,
       addComment,
@@ -410,6 +424,7 @@ export function ComplaintsProvider({ children }: { children: ReactNode }) {
       updateStatus,
       updateComplaint,
       escalateComplaint,
+      addStaffNote,
       decideVerification,
       upvote,
       addComment,

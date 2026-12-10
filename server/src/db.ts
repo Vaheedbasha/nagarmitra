@@ -260,6 +260,36 @@ UPDATE users SET organisation = 'Greater Hyderabad Municipal Corporation (GHMC)'
     database.exec("UPDATE users SET language = 'en' WHERE language = 'te';");
   } catch {}
 
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS staff_notes (
+      id TEXT PRIMARY KEY,
+      complaint_id TEXT NOT NULL REFERENCES complaints(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_staff_notes_complaint ON staff_notes(complaint_id);
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+
+  try {
+    database.exec("ALTER TABLE complaints ADD COLUMN ai_edited_at TEXT;");
+  } catch {}
+
+  try {
+    database.exec("ALTER TABLE complaints ADD COLUMN invalid_at TEXT;");
+    // Runs once, for reports marked invalid before this column existed.
+    const latest = (column: string) =>
+      `(SELECT ${column} FROM verification_decisions v WHERE v.complaint_id = complaints.id ORDER BY created_at DESC LIMIT 1)`;
+    database.exec(
+      `UPDATE complaints SET invalid_at = ${latest("created_at")}
+       WHERE status = 'submitted' AND ${latest("decision")} = 'rejected';`
+    );
+  } catch {}
+
   purgeDemoData(database);
 }
 

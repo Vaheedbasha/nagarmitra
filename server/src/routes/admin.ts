@@ -3,8 +3,9 @@ import { requireAdmin, requireStaff } from "../auth.js";
 import { execute, nowIso, queryAll, queryOne, transaction, uid } from "../db.js";
 import { notifyStaff, notifyUser } from "../notifications.js";
 import { audit, serializeComplaint, type ComplaintRow } from "../serialize.js";
-import { STATUS_IDS, type StatusId } from "../types.js";
-import { bad, parseNumber, queryString, text } from "../validate.js";
+import { explainScore, priorityFromScore, scoreFromFactors } from "../priority.js";
+import { CATEGORY_IDS, STATUS_IDS, type StatusId } from "../types.js";
+import { bad, isEmail, parseNumber, queryString, text } from "../validate.js";
 import { isCloudConfigured, syncCloudDatabase, refreshIfNewer } from "../cloud-storage.js";
 
 export const adminRouter = Router();
@@ -13,6 +14,35 @@ adminRouter.use(requireStaff);
 
 function staffComplaint(id: string) {
   return queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [id]);
+}
+
+const STATUS_LABELS: Record<StatusId, string> = {
+  submitted: "Submitted",
+  review: "Under Review",
+  progress: "In Progress",
+  resolved: "Resolved",
+};
+
+/** Keeps the public timeline in step with the complaint's status. */
+function moveTimeline(complaintId: string, status: StatusId, at: string) {
+  const target = STATUS_IDS.indexOf(status);
+  queryAll<{ id: string; seq: number }>("SELECT id, seq FROM timeline WHERE complaint_id = ? ORDER BY seq", [
+    complaintId,
+  ]).forEach((event) => {
+    execute(
+      "UPDATE timeline SET done = ?, current = ?, at = CASE WHEN seq <= ? AND done = 0 THEN ? ELSE at END WHERE id = ?",
+      [event.seq <= target ? 1 : 0, event.seq === target ? 1 : 0, target, at, event.id]
+    );
+  });
+}
+
+async function syncIfCloud(label: string) {
+  if (!isCloudConfigured()) return;
+  try {
+    await syncCloudDatabase();
+  } catch (e) {
+    console.warn(`[admin] ${label} sync error:`, e);
+  }
 }
 
 adminRouter.get("/complaints", async (req, res) => {
@@ -66,7 +96,7 @@ adminRouter.get("/complaints", async (req, res) => {
     [...params, pageSize, (page - 1) * pageSize]
   );
   res.json({
-    items: rows.map((row) => serializeComplaint(row)),
+    items: rows.map((row) => serializeComplaint(row, req.user)),
     total,
     page,
     pageSize,
@@ -74,7 +104,7 @@ adminRouter.get("/complaints", async (req, res) => {
   });
 });
 
-adminRouter.get("/analytics", async (_req, res) => {
+adminRouter.get("/analytics", async (req, res) => {
   if (isCloudConfigured()) {
     try {
       await refreshIfNewer();
@@ -133,7 +163,7 @@ adminRouter.get("/analytics", async (_req, res) => {
      FROM complaints WHERE status <> 'resolved' GROUP BY key ORDER BY count DESC LIMIT 8`
   );
   const recent = queryAll<ComplaintRow>("SELECT * FROM complaints ORDER BY created_at DESC LIMIT 6").map((row) =>
-    serializeComplaint(row)
+    serializeComplaint(row, req.user)
   );
   const pendingVerification =
     queryOne<{ count: number }>(
@@ -204,7 +234,7 @@ adminRouter.get("/verification", async (req, res) => {
   res.json({
     tab,
     counts,
-    items: rows.map((row) => serializeComplaint(row)),
+    items: rows.map((row) => serializeComplaint(row, req.user)),
     decisions: decisions.map((row) => ({
       id: row.id,
       complaintId: row.complaint_id,
@@ -229,16 +259,13 @@ adminRouter.post("/complaints/:id/verification", async (req, res) => {
       "INSERT INTO verification_decisions (id, complaint_id, admin_id, decision, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       [uid(), row.id, req.user!.id, decision, note, nowIso()]
     );
-    if (decision === "approved" && row.status === "submitted") {
-      execute("UPDATE complaints SET status = 'review', updated_at = ? WHERE id = ?", [nowIso(), row.id]);
-    }
-    if (decision === "field_check") {
-      execute(
-        `UPDATE complaints SET status = CASE WHEN status = 'submitted' THEN 'review' ELSE status END,
-         escalation_note = ?, updated_at = ? WHERE id = ?`,
-        [note || "Field verification requested.", nowIso(), row.id]
-      );
-    }
+    const at = nowIso();
+    const startsReview = decision !== "rejected" && row.status === "submitted";
+    execute(
+      `UPDATE complaints SET status = ?, invalid_at = ?, updated_at = ? WHERE id = ?`,
+      [startsReview ? "review" : row.status, decision === "rejected" ? at : null, at, row.id]
+    );
+    if (startsReview) moveTimeline(row.id, "review", at);
     execute(
       "INSERT INTO notifications (id, user_id, complaint_id, type, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       [
@@ -264,7 +291,7 @@ adminRouter.post("/complaints/:id/verification", async (req, res) => {
       console.warn("[admin] verification sync error:", e);
     }
   }
-  res.json({ complaint: serializeComplaint(staffComplaint(row.id)!, req.user!.id) });
+  res.json({ complaint: serializeComplaint(staffComplaint(row.id)!, req.user) });
 });
 
 adminRouter.patch("/complaints/:id", async (req, res) => {
@@ -280,7 +307,13 @@ adminRouter.patch("/complaints/:id", async (req, res) => {
   const escalationNote = text(req.body?.escalationNote, 600);
   const slaDays = parseNumber(req.body?.slaDays, 1, 90);
   const note = text(req.body?.note, 600);
+  const category = text(req.body?.category, 40);
+  const aiSummary = text(req.body?.aiSummary, 1000);
+  const severity = parseNumber(req.body?.severity, 0, 100);
 
+  if (category && !(CATEGORY_IDS as string[]).includes(category)) return bad(res, 400, "Invalid category.");
+  if (req.body?.aiSummary !== undefined && aiSummary.length < 5)
+    return bad(res, 400, "Write a summary of at least 5 characters.");
   if (status && !STATUS_IDS.includes(status as StatusId))
     return bad(res, 400, "Invalid status.");
   if (status === "resolved" && resolutionNote.length < 5)
@@ -298,16 +331,7 @@ adminRouter.patch("/complaints/:id", async (req, res) => {
         updates.push("resolution_note = ?");
         values.push(resolutionNote);
       }
-      const targetIndex = STATUS_IDS.indexOf(status as StatusId);
-      queryAll<{ id: string; seq: number }>(
-        "SELECT id, seq FROM timeline WHERE complaint_id = ? ORDER BY seq",
-        [row.id]
-      ).forEach((event) => {
-        execute(
-          "UPDATE timeline SET done = ?, current = ?, at = CASE WHEN seq <= ? AND done = 0 THEN ? ELSE at END WHERE id = ?",
-          [event.seq <= targetIndex ? 1 : 0, event.seq === targetIndex ? 1 : 0, targetIndex, at, event.id]
-        );
-      });
+      moveTimeline(row.id, status as StatusId, at);
       if (status === "resolved" && resolutionNote) {
         execute(
           "UPDATE timeline SET note = ? WHERE complaint_id = ? AND status = 'resolved'",
@@ -331,10 +355,33 @@ adminRouter.patch("/complaints/:id", async (req, res) => {
     if (escalateTo) {
       updates.push("escalated_to = ?", "escalation_sla = ?", "escalation_note = ?");
       values.push(escalateTo, escalationSla || "Urgent 24hr", escalationNote);
-      if (row.status === "submitted") {
+      if (!status && row.status === "submitted") {
         updates.push("status = ?");
         values.push("review");
+        moveTimeline(row.id, "review", at);
       }
+    }
+    if (status || escalateTo) updates.push("invalid_at = NULL");
+
+    if (category || aiSummary || severity !== null) {
+      const factors = JSON.parse(row.factors_json);
+      if (category) {
+        updates.push("category = ?");
+        values.push(category);
+      }
+      if (aiSummary) {
+        updates.push("ai_summary = ?");
+        values.push(aiSummary);
+      }
+      if (severity !== null) {
+        factors.severity = Math.round(severity);
+        const score = scoreFromFactors(factors);
+        const priority = priorityFromScore(score);
+        updates.push("factors_json = ?", "score = ?", "priority = ?", "why_json = ?");
+        values.push(JSON.stringify(factors), score, priority, JSON.stringify(explainScore(factors, score, priority)));
+      }
+      updates.push("ai_edited_at = ?");
+      values.push(at);
     }
     execute(`UPDATE complaints SET ${updates.join(", ")} WHERE id = ?`, [...values, row.id]);
 
@@ -346,13 +393,22 @@ adminRouter.patch("/complaints/:id", async (req, res) => {
     }
 
     const title = status
-      ? `Complaint ${row.id} moved to ${status}`
+      ? `Complaint ${row.id} moved to ${STATUS_LABELS[status as StatusId]}`
       : escalateTo
         ? `Complaint ${row.id} escalated`
         : `Complaint ${row.id} updated`;
     execute(
       "INSERT INTO notifications (id, user_id, complaint_id, type, title, body, created_at) VALUES (?, ?, ?, 'status_update', ?, ?, ?)",
-      [uid(), row.reporter_id, row.id, title, resolutionNote || note || "The municipal team updated your report.", at]
+      [
+        uid(),
+        row.reporter_id,
+        row.id,
+        title,
+        resolutionNote ||
+          note ||
+          (department ? `Assigned to ${department}.` : "The municipal team updated your report."),
+        at,
+      ]
     );
   });
 
@@ -378,7 +434,65 @@ adminRouter.patch("/complaints/:id", async (req, res) => {
       console.warn("[admin] staff_update sync error:", e);
     }
   }
-  res.json({ complaint: serializeComplaint(staffComplaint(row.id)!, req.user!.id) });
+  res.json({ complaint: serializeComplaint(staffComplaint(row.id)!, req.user) });
+});
+
+/** Staff-only working notes. They are never shown to citizens. */
+adminRouter.post("/complaints/:id/notes", async (req, res) => {
+  const row = staffComplaint(String(req.params.id));
+  if (!row) return bad(res, 404, "Complaint not found");
+  const note = text(req.body?.text, 600);
+  if (note.length < 2) return bad(res, 400, "Write a note first.");
+
+  execute("INSERT INTO staff_notes (id, complaint_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)", [
+    uid(),
+    row.id,
+    req.user!.id,
+    note,
+    nowIso(),
+  ]);
+  audit(req.user!.id, "complaint.staff_note", "complaint", row.id);
+  await syncIfCloud("staff note");
+  res.status(201).json({ complaint: serializeComplaint(row, req.user) });
+});
+
+function readSettings() {
+  const stored = new Map(
+    queryAll<{ key: string; value: string }>("SELECT key, value FROM settings").map((item) => [item.key, item.value])
+  );
+  return {
+    municipalityName: stored.get("municipalityName") ?? "",
+    contactEmail: stored.get("contactEmail") ?? "",
+    reviewTargetHours: Number(stored.get("reviewTargetHours") ?? 48),
+  };
+}
+
+adminRouter.get("/settings", (_req, res) => {
+  res.json({ settings: readSettings() });
+});
+
+adminRouter.patch("/settings", requireAdmin, async (req, res) => {
+  const municipalityName = text(req.body?.municipalityName, 160);
+  const contactEmail = text(req.body?.contactEmail, 160);
+  const hours = parseNumber(req.body?.reviewTargetHours, 1, 720);
+  if (contactEmail && !isEmail(contactEmail)) return bad(res, 400, "Enter a valid contact email.");
+  if (hours === null) return bad(res, 400, "Enter the review target in hours.");
+
+  transaction(() => {
+    for (const [key, value] of Object.entries({
+      municipalityName,
+      contactEmail,
+      reviewTargetHours: String(Math.round(hours)),
+    })) {
+      execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [
+        key,
+        value,
+      ]);
+    }
+  });
+  audit(req.user!.id, "settings.update", "settings", "operations");
+  await syncIfCloud("settings");
+  res.json({ settings: readSettings() });
 });
 
 adminRouter.get("/official-requests", requireAdmin, (_req, res) => {

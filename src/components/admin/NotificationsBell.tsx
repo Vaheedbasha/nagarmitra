@@ -14,7 +14,7 @@ interface NotificationItem {
   createdAt: string;
 }
 
-export function NotificationsBell() {
+export function NotificationsBell({ complaintBase = "/admin/complaints" }: { complaintBase?: string }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -74,7 +74,7 @@ export function NotificationsBell() {
   const openItem = async (item: NotificationItem) => {
     if (!item.read) await markRead(item.id);
     setOpen(false);
-    if (item.complaintId) navigate(`/admin/complaints/${item.complaintId}`);
+    if (item.complaintId) navigate(`${complaintBase}/${item.complaintId}`);
     else if (item.type === "official_request") navigate("/admin/settings");
   };
 
@@ -98,7 +98,7 @@ export function NotificationsBell() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-11 z-50 w-[330px] overflow-hidden rounded-xl border border-line bg-white shadow-pop">
+        <div className="absolute right-0 top-11 z-50 w-[330px] max-w-[calc(100vw-5rem)] overflow-hidden rounded-xl border border-line bg-white shadow-pop">
           <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
             <p className="text-[12px] font-bold text-slate-800">Notifications</p>
             <button

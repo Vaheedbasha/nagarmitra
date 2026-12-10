@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/Avatar";
 import { useComplaints } from "@/store/ComplaintsContext";
 import { useToast } from "@/store/ToastContext";
 import { CATEGORIES } from "@/lib/constants";
-import { cn } from "@/lib/utils";
+import { cn, downloadCsv } from "@/lib/utils";
 import type { CategoryId, PriorityId, StatusId } from "@/types";
 
 type SortKey = "newest" | "oldest" | "priority" | "updated";
@@ -87,43 +87,24 @@ export default function AdminComplaints() {
       "Reporter Privacy Status",
     ];
 
-    const escapeCsv = (str: string) => {
-      if (!str) return '""';
-      const clean = str.replace(/"/g, '""');
-      return `"${clean}"`;
-    };
-
     const rows = filtered.map((c) => [
-      escapeCsv(c.id),
-      escapeCsv(c.title),
-      escapeCsv(c.category),
-      escapeCsv(c.status),
-      escapeCsv(c.priority),
+      c.id,
+      c.title,
+      c.category,
+      c.invalid ? "invalid" : c.status,
+      c.priority,
       c.score,
-      escapeCsv(c.city || "Hyderabad"),
-      escapeCsv(c.location),
-      escapeCsv(c.area),
-      escapeCsv(c.date),
-      escapeCsv(c.updated),
+      c.city || "Hyderabad",
+      c.location,
+      c.area,
+      c.date,
+      c.updated,
       c.upvotes,
-      escapeCsv(c.aiSummary),
-      escapeCsv("Confidential (Protected by Platform)"),
+      c.aiSummary,
+      "Confidential (Protected by Platform)",
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `nagarmitra-complaints-${new Date().toISOString().split("T")[0]}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`nagarmitra-complaints-${new Date().toISOString().split("T")[0]}.csv`, [headers, ...rows]);
 
     toast({
       title: "CSV Export Complete",
@@ -264,7 +245,7 @@ export default function AdminComplaints() {
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
         <span>
-          {filtered.length} result{filtered.length === 1 ? "" : "s"} · prototype dataset
+          {filtered.length} result{filtered.length === 1 ? "" : "s"}
         </span>
         <span>Page 1 of 1</span>
       </div>

@@ -111,7 +111,7 @@ export function ComplaintCard({
             <h3 className="line-clamp-2 pr-1 text-[13.5px] font-semibold leading-snug text-slate-900 transition group-hover:text-brand-700 sm:text-sm">
               {complaint.title}
             </h3>
-            <StatusChip status={complaint.status} size="sm" className="hidden shrink-0 sm:inline-flex" />
+            <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" className="hidden shrink-0 sm:inline-flex" />
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
@@ -132,7 +132,7 @@ export function ComplaintCard({
           ) : null}
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <StatusChip status={complaint.status} size="sm" className="sm:hidden" />
+            <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" className="sm:hidden" />
             <PriorityChip priority={complaint.priority} score={complaint.score} size="sm" />
             <span className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-500 sm:inline">
               {complaint.id}

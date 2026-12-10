@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -24,7 +24,8 @@ import { useComplaints } from "@/store/ComplaintsContext";
 import { useAuth } from "@/store/AuthContext";
 import { useToast } from "@/store/ToastContext";
 import { deriveAnalytics } from "@/lib/derive";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, downloadCsv, timeAgo } from "@/lib/utils";
+import { api } from "@/lib/api";
 
 type Range = "7d" | "6m";
 type QuickFilter = "all" | "high" | "unassigned";
@@ -35,10 +36,17 @@ export default function AdminOverview() {
   const { toast } = useToast();
   const [range, setRange] = useState<Range>("6m");
   const [quick, setQuick] = useState<QuickFilter>("all");
+  const [reviewHours, setReviewHours] = useState(48);
+
+  useEffect(() => {
+    api<{ settings: { reviewTargetHours: number } }>("/api/admin/settings")
+      .then((data) => setReviewHours(data.settings.reviewTargetHours))
+      .catch(() => undefined);
+  }, []);
 
   const {
     OVERVIEW_STATS,
-    REPORTS_TREND,
+    MONTHLY_TREND,
     WEEKLY_TREND,
     CATEGORY_BREAKDOWN,
     PRIORITY_BREAKDOWN,
@@ -62,35 +70,23 @@ export default function AdminOverview() {
     const sorted = [...complaints].sort((a, b) => (a.date < b.date ? 1 : -1));
     if (quick === "high")
       return sorted.filter((c) => c.priority === "high" || c.priority === "critical");
-    if (quick === "unassigned") return sorted.filter((c) => c.status === "submitted");
+    if (quick === "unassigned") return sorted.filter((c) => !c.assignedDepartment && c.status !== "resolved");
     return sorted;
   }, [complaints, quick]);
 
-  const trendData = range === "7d" ? WEEKLY_TREND : REPORTS_TREND;
+  const trendData = range === "7d" ? WEEKLY_TREND : MONTHLY_TREND;
 
   const handleExportSummary = () => {
-    const rows = [
-      ["Metric", "Value", "Period", "Target SLA"],
-      ["Total Civic Reports", OVERVIEW_STATS.total.toString(), "This Quarter", "100% triage"],
-      ["Pending Triage", OVERVIEW_STATS.pending.toString(), "Current", "<48h SLA"],
-      ["In Progress Crews", OVERVIEW_STATS.progress.toString(), "Current", "<72h dispatch"],
-      ["Resolved", OVERVIEW_STATS.resolved.toString(), "This Quarter", ">90% resolution"],
-      ["High Priority Flagged", OVERVIEW_STATS.highPriority.toString(), "Current", "Zero critical backlog"],
-      ["Resolved Within SLA", "91.4%", "This Quarter", ">90% target"],
-    ];
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," + rows.map((e) => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `nagarmitra-executive-summary-${new Date().toISOString().split("T")[0]}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const onTime = RESOLUTION_PERFORMANCE.onTimeRate;
+    downloadCsv(`nagarmitra-executive-summary-${new Date().toISOString().split("T")[0]}.csv`, [
+      ["Metric", "Value"],
+      ["Total civic reports", OVERVIEW_STATS.total],
+      ["Pending review", OVERVIEW_STATS.pending],
+      ["In progress", OVERVIEW_STATS.progress],
+      ["Resolved", OVERVIEW_STATS.resolved],
+      ["High priority", OVERVIEW_STATS.highPriority],
+      ["Resolved within deadline", onTime === null ? "Not tracked" : `${onTime}%`],
+    ]);
 
     toast({
       title: "Executive Report Exported",
@@ -142,23 +138,20 @@ export default function AdminOverview() {
           label="Total reports"
           value={OVERVIEW_STATS.total.toLocaleString()}
           icon={ClipboardList}
-          trend={OVERVIEW_STATS.trends.total}
           tone="brand"
-          hint="All wards · this quarter"
+          hint="All reports in this city"
         />
         <StatCard
           label="Pending review"
           value={OVERVIEW_STATS.pending}
           icon={Clock}
-          trend={OVERVIEW_STATS.trends.pending}
           tone="amber"
-          hint="SLA target 48 hours"
+          hint={`Review target ${reviewHours} hours`}
         />
         <StatCard
           label="In progress"
           value={OVERVIEW_STATS.progress}
           icon={Wrench}
-          trend={OVERVIEW_STATS.trends.progress}
           tone="slate"
           hint="Assigned to field crews"
         />
@@ -166,7 +159,6 @@ export default function AdminOverview() {
           label="Resolved"
           value={OVERVIEW_STATS.resolved.toLocaleString()}
           icon={CheckCircle2}
-          trend={OVERVIEW_STATS.trends.resolved}
           tone="teal"
           hint={`${RESOLUTION_PERFORMANCE.resolutionRate}% resolution rate`}
         />
@@ -174,7 +166,6 @@ export default function AdminOverview() {
           label="High priority"
           value={OVERVIEW_STATS.highPriority}
           icon={AlertTriangle}
-          trend={OVERVIEW_STATS.trends.highPriority}
           tone="red"
           hint="Critical and high scores"
           className="col-span-2 xl:col-span-1"
@@ -266,7 +257,7 @@ export default function AdminOverview() {
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <PriorityChip priority={complaint.priority} size="sm" />
-                  <StatusChip status={complaint.status} size="sm" />
+                  <StatusChip status={complaint.status} invalid={complaint.invalid} size="sm" />
                 </div>
               </Link>
             ))}

@@ -80,7 +80,7 @@ const RULES: { category: CategoryId; words: string[] }[] = [
   { category: "waste", words: ["garbage", "waste", "trash", "dump", "bin", "litter", "कचरा", "कूड़ा", "చెత్త", "డంప్"] },
   { category: "water", words: ["water", "pipe", "pipeline", "tap", "leak", "drinking water", "पानी", "नल", "నీరు", "పైపు"] },
   { category: "drainage", words: ["drain", "drainage", "sewage", "gutter", "overflow", "flood", "नाला", "सीवर", "మురుగు", "కాలువ"] },
-  { category: "electricity", words: ["light", "streetlight", "electric", "power", "wire", "pole", "बिजली", "बत्ती", "విద్యుత్", "దీపం"] },
+  { category: "electricity", words: ["light", "streetlight", "street light", "electric", "power", "wire", "pole", "बिजली", "बत्ती", "విద్యుత్", "దీపం"] },
   { category: "safety", words: ["danger", "accident", "unsafe", "open pit", "fire", "dog", "animal", "खतरा", "दुर्घटना", "ప్రమాదం"] },
 ];
 
@@ -527,7 +527,12 @@ export default function ChatReport() {
     // 2. Deterministic civic categorization
     setThinking(true);
     setTimeout(() => {
-      const match = RULES.find((entry) => entry.words.some((word) => lower.includes(word)));
+      // The most specific keyword wins, so "streetlight" is not filed under "street".
+      const longestHit = (words: string[]) =>
+        Math.max(0, ...words.filter((word) => lower.includes(word)).map((word) => word.length));
+      const match = RULES.map((entry) => ({ ...entry, hit: longestHit(entry.words) }))
+        .filter((entry) => entry.hit > 0)
+        .sort((a, b) => b.hit - a.hit)[0];
       const category: CategoryId = match?.category ?? "other";
 
       const sentence = text.split(/[.!?]/)[0].trim() || "Civic report";
