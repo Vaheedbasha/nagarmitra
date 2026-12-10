@@ -58,9 +58,9 @@ interface ComplaintsContextValue {
   addComment: (complaintId: string, text: string, author?: string) => Promise<void>;
   deleteComplaint: (id: string) => Promise<boolean>;
   cities: string[];
-  addCustomCity: (name: string) => string;
+  addCustomCity: (name: string, source?: CitySource) => string;
   selectedCity: string;
-  setSelectedCity: (city: string) => void;
+  setSelectedCity: (city: string, source?: CitySource) => void;
   language: Language;
   setLanguage: (lang: Language) => void;
   clearError: () => void;
@@ -79,6 +79,19 @@ const ComplaintsContext = createContext<ComplaintsContextValue | null>(null);
 const CITY_KEY = "nagarmitra.city";
 const CUSTOM_CITIES_KEY = "nagarmitra_custom_cities";
 const LANGUAGE_KEY = "nagarmitra.language";
+const CITY_SOURCE_KEY = "nagarmitra.citySource";
+
+/** "manual" when the person picked the city, "gps" when it came from their location. */
+export type CitySource = "manual" | "gps";
+
+/** True when the person chose a city by hand, so it must not be changed automatically. */
+export function isCityPickedByHand(): boolean {
+  try {
+    return window.localStorage.getItem(CITY_SOURCE_KEY) === "manual";
+  } catch {
+    return false;
+  }
+}
 const MY_REPORTS_CACHE_KEY = "nagarmitra_cached_my_reports";
 
 export const CITIES = PRESEEDED_INDIAN_CITIES;
@@ -156,10 +169,11 @@ export function ComplaintsProvider({ children }: { children: ReactNode }) {
   }, [user?.city]);
 
   const setSelectedCity = useCallback(
-    (city: string) => {
+    (city: string, source: CitySource = "manual") => {
       setSelectedCityState(city);
       try {
         window.localStorage.setItem(CITY_KEY, city);
+        window.localStorage.setItem(CITY_SOURCE_KEY, source);
       } catch {
         /* ignore */
       }
@@ -172,7 +186,7 @@ export function ComplaintsProvider({ children }: { children: ReactNode }) {
     [user, refreshUser]
   );
 
-  const addCustomCity = useCallback((rawName: string) => {
+  const addCustomCity = useCallback((rawName: string, source: CitySource = "manual") => {
     const trimmed = rawName.trim();
     if (!trimmed) return selectedCity;
     const formatted = trimmed
@@ -196,7 +210,7 @@ export function ComplaintsProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
-    setSelectedCity(formatted);
+    setSelectedCity(formatted, source);
     toast({ title: `City set to ${formatted}`, variant: "success" });
     return formatted;
   }, [selectedCity, setSelectedCity, toast]);
