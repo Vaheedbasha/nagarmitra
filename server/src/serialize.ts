@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db, queryOne, queryAll } from "./db.js";
+import { isStaffUser } from "./auth.js";
 
 /**
  * Privacy boundary. Reporter name, email, phone and user id are never serialised
@@ -66,15 +67,16 @@ export function serializeComplaint(row: ComplaintRow, viewerId?: string) {
     created_at: string;
     author: string;
     role: string;
+    official_status: string | null;
   }>(
-    `SELECT c.id, c.text, c.badge, c.created_at, u.name AS author, u.role
+    `SELECT c.id, c.text, c.badge, c.created_at, u.name AS author, u.role, u.official_status
      FROM comments c JOIN users u ON u.id = c.user_id
      WHERE c.complaint_id = ? ORDER BY c.created_at ASC`,
     [row.id]
   ).map((comment) => ({
     id: comment.id,
     // Staff comments are attributed to the department, not the individual's personal profile.
-    author: comment.role === "citizen" ? "Citizen" : "Municipal team",
+    author: isStaffUser({ role: comment.role, officialStatus: comment.official_status }) ? "Municipal team" : "Citizen",
     date: comment.created_at.slice(0, 10),
     text: comment.text,
     badge: comment.badge,

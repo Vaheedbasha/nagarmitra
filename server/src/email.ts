@@ -1,8 +1,10 @@
 import nodemailer, { type Transporter } from "nodemailer";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { config } from "./config.js";
 
-const TOKEN_SECRET = process.env.SESSION_SECRET || config.adminPassword || "nagarmitra-secure-token-secret-2026";
+// Never derived from anything in the source or from a password. Without SESSION_SECRET a
+// random key is used per process; verification then falls back to the stored token hash.
+const TOKEN_SECRET = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
 
 export function createSignedToken(userId: string, email: string, type: "verify" | "reset", expiresInMs = 24 * 3600 * 1000): string {
   const exp = Date.now() + expiresInMs;

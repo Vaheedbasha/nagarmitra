@@ -2,7 +2,7 @@ import { Router } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
-import { requireAuth, optionalAuth } from "../auth.js";
+import { isStaffUser, requireAuth, optionalAuth } from "../auth.js";
 import { config } from "../config.js";
 import { execute, nextComplaintId, nowIso, queryAll, queryOne, transaction, uid } from "../db.js";
 import { ALLOWED_MIME, extensionFor, sendMedia } from "../media.js";
@@ -310,14 +310,13 @@ complaintRouter.patch("/:id", requireAuth, async (req, res) => {
   res.json({ complaint: serializeComplaint(queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [row.id])!, req.user!.id) });
 });
 
-/** Delete complaint by citizen (own report) or admin/official. */
+/** Delete complaint by citizen (own report), admin or approved official. */
 complaintRouter.delete("/:id", requireAuth, async (req, res) => {
   const row = queryOne<ComplaintRow>("SELECT * FROM complaints WHERE id = ?", [String(req.params.id)]);
   if (!row) return bad(res, 404, "Complaint not found");
 
   const isReporter = row.reporter_id === req.user!.id;
-  const isStaff = req.user!.role === "admin" || req.user!.role === "official";
-  if (!isReporter && !isStaff) {
+  if (!isReporter && !isStaffUser(req.user!)) {
     return bad(res, 403, "You can only delete your own submitted reports.");
   }
 
@@ -383,7 +382,7 @@ complaintRouter.post("/:id/comments", requireAuth, async (req, res) => {
     row.id,
     req.user!.id,
     body,
-    req.user!.role === "citizen" ? "Citizen" : "Municipal team",
+    isStaffUser(req.user!) ? "Municipal team" : "Citizen",
     nowIso(),
   ]);
   audit(req.user!.id, "complaint.comment", "complaint", row.id);

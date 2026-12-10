@@ -6,11 +6,12 @@ import {
   hashPassword,
   optionalAuth,
   publicUser,
+  rateLimit,
   requireAuth,
   verifyPassword,
   type SessionUser,
 } from "../auth.js";
-import { config } from "../config.js";
+import { config, isEmailConfigured } from "../config.js";
 import { db, execute, nowIso, queryOne, uid } from "../db.js";
 import { isCloudConfigured, refreshIfNewer, syncCloudDatabase } from "../cloud-storage.js";
 import { notifyStaff, notifyUser } from "../notifications.js";
@@ -32,6 +33,10 @@ import {
 export const authRouter = Router();
 
 const LANGS = ["en", "hi", "te"];
+
+/** Slows password guessing and stops the mail routes being used to flood an inbox. */
+const loginLimit = rateLimit("login", 20, 10 * 60_000);
+const mailLimit = rateLimit("auth-mail", 5, 15 * 60_000);
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 function readSessionUser(id: string): SessionUser {
@@ -209,7 +214,7 @@ authRouter.post("/register-official", async (req, res) => {
   });
 });
 
-authRouter.post("/login", async (req, res) => {
+authRouter.post("/login", loginLimit, async (req, res) => {
   if (isCloudConfigured()) {
     try {
       await refreshIfNewer();
@@ -380,73 +385,15 @@ authRouter.post("/verify-instant", requireAuth, async (req, res) => {
   });
 });
 
-authRouter.post("/recover-account", async (req, res) => {
-  const email = text(req.body?.email, 160).toLowerCase();
-  const phone = text(req.body?.phone, 30);
-  const password = text(req.body?.password, 200);
-
-  if (!isEmail(email)) return bad(res, 400, "Please enter a valid registered email address.");
-  if (!phone) return bad(res, 400, "Please enter your registered phone number.");
-  const problem = passwordProblem(password);
-  if (problem) return bad(res, 400, problem);
-
-  if (isCloudConfigured()) {
-    try {
-      await refreshIfNewer();
-    } catch (e) {
-      console.warn("[auth] recover-account refresh error:", e);
-    }
-  }
-
-  const cleanPhone = phone.replace(/\D/g, "").slice(-10);
-  const user = queryOne<Record<string, any>>(
-    "SELECT id, phone, name, email FROM users WHERE email = ?",
-    [email]
-  );
-
-  if (!user) {
-    return bad(res, 400, "No account was found matching that email address.");
-  }
-
-  const userCleanPhone = (user.phone || "").replace(/\D/g, "").slice(-10);
-  if (cleanPhone.length < 10 || userCleanPhone !== cleanPhone) {
-    return bad(res, 400, "The phone number does not match our records for this email.");
-  }
-
-  execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", [
-    hashPassword(password),
-    nowIso(),
-    user.id,
-  ]);
-  execute("DELETE FROM sessions WHERE user_id = ?", [user.id]);
-
-  if (isCloudConfigured()) {
-    try {
-      await syncCloudDatabase();
-    } catch (e) {
-      console.warn("[auth] recover-account sync error:", e);
-    }
-  }
-
-  const session = createSession(user.id);
-  const fullUser = readSessionUser(user.id);
-
-  res.json({
-    ok: true,
-    message: "Password reset successfully! Signing you in…",
-    token: session.token,
-    user: fullUser ? publicUser(fullUser) : undefined,
-  });
-});
-
 /**
- * Password recovery. Email delivery is not configured in this deployment, so a token is
- * returned only outside production and shown once. In production, configure an email
- * provider (see README) before relying on this route.
+ * Password recovery: a one-time link sent to the account's email address is the only
+ * proof of ownership accepted. The link is never returned to the browser.
  */
-authRouter.post("/forgot-password", async (req, res) => {
+authRouter.post("/forgot-password", mailLimit, async (req, res) => {
   const email = text(req.body?.email, 160).toLowerCase();
   if (!isEmail(email)) return bad(res, 400, "Enter a valid email address.");
+  if (config.isProduction && !isEmailConfigured())
+    return bad(res, 503, "Password reset email is not set up yet. Please contact the administrator.");
 
   if (isCloudConfigured()) {
     try {
@@ -461,26 +408,27 @@ authRouter.post("/forgot-password", async (req, res) => {
     [email]
   );
 
-  if (!user) {
-    return res.json({
-      ok: true,
-      message: "If an account exists with that email, a password reset link has been dispatched.",
-    });
-  }
+  // Same reply whether or not the account exists, so the route cannot be used to find accounts.
+  const reply = {
+    ok: true,
+    message: "If an account exists with that email, a password reset link has been dispatched to your inbox.",
+  };
+  if (!user) return res.json(reply);
 
-  const token = createSignedToken(user.id, user.email, "reset", 60 * 60 * 1000);
+  const token = randomBytes(32).toString("base64url");
   execute(
     "INSERT INTO password_resets (token_hash, user_id, expires_at, used) VALUES (?, ?, ?, 0)",
     [sha256(token), user.id, new Date(Date.now() + 60 * 60_000).toISOString()]
   );
 
-  let emailResult = { sent: false, previewUrl: "" };
   try {
-    emailResult = await sendPasswordResetEmail({
+    const sent = await sendPasswordResetEmail({
       name: user.name,
       email: user.email,
       token,
     });
+    // Local development without a mail provider: show the link in the server console.
+    if (!sent.sent && !config.isProduction) console.log(`[email] Password reset link: ${sent.previewUrl}`);
   } catch (err) {
     console.warn("[auth] sendPasswordResetEmail error:", err);
   }
@@ -493,11 +441,7 @@ authRouter.post("/forgot-password", async (req, res) => {
     }
   }
 
-  res.json({
-    ok: true,
-    emailSent: emailResult.sent,
-    message: "If an account exists with that email, a password reset link has been dispatched to your inbox.",
-  });
+  res.json(reply);
 });
 
 authRouter.post("/reset-password", async (req, res) => {
@@ -514,24 +458,11 @@ authRouter.post("/reset-password", async (req, res) => {
     }
   }
 
-  let userId: string | undefined = undefined;
-
-  // 1. Check stateless HMAC signed token first
-  const signed = verifySignedToken(token, "reset");
-  if (signed.valid && signed.userId) {
-    userId = signed.userId;
-  } else if (signed.expired) {
-    return bad(res, 400, "This password reset link has expired. Please request a new one.");
-  } else {
-    // 2. Check database token fallback
-    const row = queryOne<{ user_id: string }>(
-      "SELECT user_id FROM password_resets WHERE token_hash = ? AND used = 0 AND expires_at > ?",
-      [sha256(token), nowIso()]
-    );
-    if (row) {
-      userId = row.user_id;
-    }
-  }
+  // Only tokens this server issued and stored are accepted, and each works once.
+  const userId = queryOne<{ user_id: string }>(
+    "SELECT user_id FROM password_resets WHERE token_hash = ? AND used = 0 AND expires_at > ?",
+    [sha256(token), nowIso()]
+  )?.user_id;
 
   if (!userId) {
     return bad(res, 400, "This password reset link is invalid or has expired.");
@@ -542,9 +473,7 @@ authRouter.post("/reset-password", async (req, res) => {
     nowIso(),
     userId,
   ]);
-  try {
-    execute("UPDATE password_resets SET used = 1 WHERE user_id = ? OR token_hash = ?", [userId, sha256(token)]);
-  } catch {}
+  execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", [userId]);
   execute("DELETE FROM sessions WHERE user_id = ?", [userId]);
 
   if (isCloudConfigured()) {
@@ -599,6 +528,10 @@ authRouter.get("/verify-email", async (req, res) => {
     );
 
     if (record) {
+      // Checked first: an already-used link must not keep signing people in after it expires.
+      if (new Date(record.expires_at).getTime() < Date.now()) {
+        return bad(res, 400, "This verification link has expired. Please request a new verification email.");
+      }
       if (record.used) {
         const user = readSessionUser(record.user_id);
         const session = createSession(record.user_id);
@@ -609,9 +542,6 @@ authRouter.get("/verify-email", async (req, res) => {
           token: session.token,
           user: user ? publicUser(user) : undefined,
         });
-      }
-      if (new Date(record.expires_at).getTime() < Date.now()) {
-        return bad(res, 400, "This verification link has expired. Please request a new verification email.");
       }
       targetUserId = record.user_id;
       execute("UPDATE email_verifications SET used = 1 WHERE token_hash = ?", [tokenHash]);
@@ -643,7 +573,7 @@ authRouter.get("/verify-email", async (req, res) => {
   });
 });
 
-authRouter.post("/resend-verification", optionalAuth, async (req, res) => {
+authRouter.post("/resend-verification", mailLimit, optionalAuth, async (req, res) => {
   const emailInput = req.body?.email ? text(req.body.email, 160).toLowerCase() : undefined;
   const targetEmail = req.user?.email || emailInput;
 
