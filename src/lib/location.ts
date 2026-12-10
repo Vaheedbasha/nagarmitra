@@ -100,39 +100,46 @@ export function getCityCoordinates(city: string): { lat: number; lng: number } {
   return { lat: 17.385, lng: 78.4867 };
 }
 
-/**
- * Requests device GPS position with high accuracy.
- */
-export async function getCurrentPosition(): Promise<GeoLocationResult> {
+function readPosition(options: PositionOptions): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error("Geolocation is not supported by your browser"));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-          accuracy: pos.coords.accuracy,
-        });
-      },
-      (err) => {
-        let msg = "Could not retrieve GPS location.";
-        if (err.code === err.PERMISSION_DENIED) {
-          msg = "Location permission denied. Please allow location access in your browser.";
-        } else if (err.code === err.TIMEOUT) {
-          msg = "GPS request timed out.";
-        }
-        reject(new Error(msg));
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
-      }
-    );
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
   });
+}
+
+function positionError(code: number): Error {
+  if (code === 1) return new Error("Location permission denied. Please allow location access in your browser.");
+  if (code === 3) return new Error("Location request timed out.");
+  return new Error("Could not retrieve your location. Check that location is turned on for this device.");
+}
+
+/**
+ * Requests the device position. By default it tries high accuracy first and falls back to an
+ * approximate (network based) fix, because laptops and indoor phones often have no GPS signal.
+ * Pass `precise: false` when only the city matters.
+ */
+export async function getCurrentPosition({ precise = true } = {}): Promise<GeoLocationResult> {
+  if (!navigator.geolocation) {
+    throw new Error("Geolocation is not supported by your browser");
+  }
+  const approximate = { enableHighAccuracy: false, timeout: 10000, maximumAge: precise ? 60000 : 600000 };
+  let position: GeolocationPosition;
+  try {
+    position = await readPosition(precise ? { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 } : approximate);
+  } catch (first) {
+    const code = (first as GeolocationPositionError).code;
+    // A refused permission cannot be fixed by asking again.
+    if (!precise || code === 1) throw positionError(code);
+    try {
+      position = await readPosition(approximate);
+    } catch (second) {
+      throw positionError((second as GeolocationPositionError).code);
+    }
+  }
+  return {
+    lat: Number(position.coords.latitude.toFixed(6)),
+    lng: Number(position.coords.longitude.toFixed(6)),
+    accuracy: position.coords.accuracy,
+  };
 }
 
 /**

@@ -29,7 +29,7 @@ import { CATEGORIES, TOP_CATEGORY_IDS, categoryMeta } from "@/lib/constants";
 import { SEVERITY_FACTORS, priorityFromScore, scoreFromFactors } from "@/data/complaints";
 import { uploadMedia } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
-import { getCityCoordinates, reverseGeocode } from "@/lib/location";
+import { getCityCoordinates, reverseGeocode, getCurrentPosition } from "@/lib/location";
 import type { CategoryId, Complaint, PriorityFactors } from "@/types";
 
 const SEVERITIES = [
@@ -111,30 +111,18 @@ export default function ManualReport() {
     if (geo.fullAddress) setAddress(geo.fullAddress);
   };
 
-  const useMyLocation = () => {
-    if (!navigator.geolocation) {
-      toast({ title: "Location is not available in this browser", variant: "error" });
-      return;
-    }
+  const useMyLocation = async () => {
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        await setLocation(position.coords.latitude, position.coords.longitude);
-        setLocating(false);
-        toast({ title: "Location captured", description: "Adjust the pin if needed.", variant: "success" });
-      },
-      (error) => {
-        setLocating(false);
-        const message =
-          error.code === error.PERMISSION_DENIED
-            ? "Location permission was denied. Search for the address instead."
-            : error.code === error.TIMEOUT
-              ? "Location request timed out. Search for the address instead."
-              : "Could not get your location. Search for the address instead.";
-        toast({ title: "Location unavailable", description: message, variant: "error" });
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
-    );
+    try {
+      const position = await getCurrentPosition();
+      await setLocation(position.lat, position.lng);
+      toast({ title: "Location captured", description: "Adjust the pin if needed.", variant: "success" });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Could not get your location.";
+      toast({ title: "Location unavailable", description: `${reason} Search for the address instead.`, variant: "error" });
+    } finally {
+      setLocating(false);
+    }
   };
 
   const searchAddress = async (event: React.FormEvent) => {

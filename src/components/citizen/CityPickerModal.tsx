@@ -44,16 +44,16 @@ export function CityPickerModal({ open, onClose }: CityPickerModalProps) {
   const handleAutoDetectLocation = async () => {
     setDetectingGps(true);
     try {
-      const pos = await getCurrentPosition();
+      const pos = await getCurrentPosition({ precise: false });
       const geo = await reverseGeocode(pos.lat, pos.lng);
       const detectedCity = geo.city || geo.suburb;
       if (detectedCity) {
         const matched = cities.find((c) => c.toLowerCase() === detectedCity.toLowerCase());
         if (matched) {
-          setSelectedCity(matched);
+          setSelectedCity(matched, "gps");
           toast({ title: "City detected", description: matched, variant: "success" });
         } else {
-          addCustomCity(detectedCity);
+          addCustomCity(detectedCity, "gps");
         }
         onClose();
       } else {

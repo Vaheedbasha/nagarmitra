@@ -21,6 +21,7 @@ import { useAuth } from "@/store/AuthContext";
 import { CATEGORIES, TOP_CATEGORY_IDS, categoryMeta, statusMeta } from "@/lib/constants";
 import { TRANSLATIONS, CATEGORY_LABELS } from "@/lib/translations";
 import { StatusChip } from "@/components/ui/Badge";
+import { useAutoDetectCity } from "@/lib/useAutoDetectCity";
 import { ComplaintCard } from "@/components/complaint/ComplaintCard";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -36,6 +37,7 @@ export default function Home() {
         ? `నమస్కారం, ${firstName}.`
         : `Good morning, ${firstName}.`;
   const [isCategoriesExpanded, setIsCategoriesExpanded] = useState(false);
+  const detectingCity = useAutoDetectCity();
 
   const nearYou = complaints.filter((c) => c.status !== "resolved").slice(0, 3);
   const openNearby = complaints.filter((c) => c.status !== "resolved").length;
@@ -57,7 +59,7 @@ export default function Home() {
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-brand-100 ring-1 ring-inset ring-white/15">
               <MapPin size={12} />
-              {selectedCity} · Ward 4
+              {detectingCity ? "Detecting your location…" : selectedCity}
             </span>
             <h1 className="mt-4 font-display text-[26px] font-extrabold leading-[1.15] tracking-tight sm:text-[34px]">
               {greeting}
@@ -236,7 +238,7 @@ export default function Home() {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-[17px] font-bold">Reports near you</h2>
-            <p className="mt-0.5 text-[12px] text-slate-500">Recent issues around Ward 4.</p>
+            <p className="mt-0.5 text-[12px] text-slate-500">Recent issues around {selectedCity}.</p>
           </div>
           <Link
             to="/explore"
