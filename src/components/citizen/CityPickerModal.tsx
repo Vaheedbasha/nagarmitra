@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { Check, Loader2, MapPin, Navigation, Plus, Search, X } from "lucide-react";
 import { useComplaints } from "@/store/ComplaintsContext";
 import { useToast } from "@/store/ToastContext";
-import { getCurrentPosition, reverseGeocode } from "@/lib/location";
+import { MAX_CITY_ACCURACY_METRES, cityFromPlace, getCurrentPosition, reverseGeocode } from "@/lib/location";
 
 interface CityPickerModalProps {
   open: boolean;
@@ -44,9 +44,17 @@ export function CityPickerModal({ open, onClose }: CityPickerModalProps) {
   const handleAutoDetectLocation = async () => {
     setDetectingGps(true);
     try {
-      const pos = await getCurrentPosition({ precise: false });
+      const pos = await getCurrentPosition();
+      if ((pos.accuracy ?? 0) > MAX_CITY_ACCURACY_METRES) {
+        toast({
+          title: "Location is too rough",
+          description: "This device could not find where you are. Please pick your city from the list.",
+          variant: "error",
+        });
+        return;
+      }
       const geo = await reverseGeocode(pos.lat, pos.lng);
-      const detectedCity = geo.city || geo.suburb;
+      const detectedCity = cityFromPlace(geo, pos.lat, pos.lng);
       if (detectedCity) {
         const matched = cities.find((c) => c.toLowerCase() === detectedCity.toLowerCase());
         if (matched) {

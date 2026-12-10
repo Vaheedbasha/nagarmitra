@@ -12,6 +12,9 @@ export interface GeocodeResult {
   city?: string;
   state?: string;
   postcode?: string;
+  /** Set only when the map data names an actual city or town, unlike `city`. */
+  cityName?: string;
+  town?: string;
 }
 
 export const PRESEEDED_INDIAN_CITIES = [
@@ -205,10 +208,53 @@ export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeR
       city,
       state,
       postcode,
+      cityName: cleanPart(addr.city),
+      town: cleanPart(addr.town),
     };
   } catch {
     return {
       fullAddress: `Near GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
     };
   }
+}
+
+/** A fix rougher than this is usually guessed from the internet connection, often a different city. */
+export const MAX_CITY_ACCURACY_METRES = 20000;
+
+/** Spellings the map data uses for cities that this app lists under another name. */
+const CITY_ALIASES: Record<string, string> = {
+  "new delhi": "Delhi",
+  mysuru: "Mysore",
+  bangalore: "Bengaluru",
+  gurgaon: "Gurugram",
+};
+
+function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+  const y = (b.lat - a.lat) * rad;
+  return Math.hypot(x, y) * 6371;
+}
+
+/** The listed city whose centre is closest, if the point is within `maxKm` of it. */
+function nearestListedCity(point: { lat: number; lng: number }, maxKm: number): string | undefined {
+  const [closest] = Object.entries(INDIAN_CITY_COORDINATES)
+    .map(([name, centre]) => ({ name, km: distanceKm(point, centre) }))
+    .sort((a, b) => a.km - b.km);
+  return closest && closest.km <= maxKm ? closest.name : undefined;
+}
+
+/**
+ * The city to show for a position. A named city wins. Outskirts are often labelled only with a
+ * district or a locality, so those count as the listed city next to them.
+ */
+export function cityFromPlace(place: GeocodeResult, lat: number, lng: number): string | undefined {
+  const listedName = (name: string) => CITY_ALIASES[name.toLowerCase()] ?? name;
+  if (place.cityName) return listedName(place.cityName);
+
+  const nearby = nearestListedCity({ lat, lng }, 25);
+  if (nearby) return nearby;
+
+  const fallback = (place.town || place.city || "").replace(/\s+(district|mandal)$/i, "").trim();
+  return fallback ? listedName(fallback) : undefined;
 }

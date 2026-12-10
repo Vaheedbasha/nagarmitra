@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getCurrentPosition, reverseGeocode } from "@/lib/location";
+import { MAX_CITY_ACCURACY_METRES, cityFromPlace, getCurrentPosition, reverseGeocode } from "@/lib/location";
 import { useAuth } from "@/store/AuthContext";
 import { isCityPickedByHand, useComplaints } from "@/store/ComplaintsContext";
 import { useToast } from "@/store/ToastContext";
@@ -29,16 +29,18 @@ export function useAutoDetectCity(): boolean {
 
     void (async () => {
       try {
-        const position = await getCurrentPosition({ precise: false });
+        const position = await getCurrentPosition();
+        // Keeping the current city is better than switching to a guess.
+        if ((position.accuracy ?? 0) > MAX_CITY_ACCURACY_METRES) return;
         const place = await reverseGeocode(position.lat, position.lng);
-        const detected = place.city?.replace(/\s+(district|mandal)$/i, "").trim();
+        const detected = cityFromPlace(place, position.lat, position.lng);
         const { cities, selectedCity, setSelectedCity, addCustomCity } = latest.current;
         if (!detected || isCityPickedByHand() || detected.toLowerCase() === selectedCity.toLowerCase()) return;
 
         const known = cities.find((city) => city.toLowerCase() === detected.toLowerCase());
         if (known) {
           setSelectedCity(known, "gps");
-          toast({ title: `Showing issues in ${known}`, description: "Detected from your location.", variant: "success" });
+          toast({ title: `Showing issues in ${known}`, description: "Detected from your location. Tap the pin to change it.", variant: "success" });
         } else {
           addCustomCity(detected, "gps");
         }
